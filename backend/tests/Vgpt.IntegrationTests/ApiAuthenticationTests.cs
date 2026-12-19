@@ -1,0 +1,128 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.DependencyInjection;
+using System.Collections.Concurrent;
+using Vgpt.Api;
+using Vgpt.Application;
+
+namespace Vgpt.IntegrationTests;
+
+public sealed class ApiAuthenticationTests : IClassFixture<ApiFactory>
+{
+    private readonly HttpClient _client;
+    private readonly ApiFactory _factory;
+    public ApiAuthenticationTests(ApiFactory factory) { _factory=factory; _client=factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect=false }); }
+
+    [Fact]
+    public async Task Health_endpoint_is_available_without_authentication()
+    {
+        using var response=await _client.GetAsync("/health");
+        Assert.Equal(System.Net.HttpStatusCode.OK,response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/api/auth/me")]
+    [InlineData("/api/tenants")]
+    [InlineData("/api/projects")]
+    public async Task Protected_endpoints_reject_missing_tokens(string path)
+    {
+        using var response=await _client.GetAsync(path);
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized,response.StatusCode);
+        Assert.Contains(_factory.Services.GetRequiredService<RecordingAuditWriter>().Events,x=>x.Action=="authorization.denied"&&x.Outcome=="unauthenticated");
+    }
+
+    [Fact]
+    public async Task Development_test_authentication_rejects_malformed_test_identities()
+    {
+        using var request=new HttpRequestMessage(HttpMethod.Get,"/api/tenants");
+        request.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer","dev: ");
+        using var response=await _client.SendAsync(request);
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized,response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_reports_missing_Entra_configuration_without_claiming_authentication_succeeded()
+    {
+        using var response=await _client.GetAsync("/api/auth/login");
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable,response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/bff/auth/login")]
+    [InlineData("/bff/auth/register")]
+    [InlineData("/bff/auth/forgot-password")]
+    public async Task External_ID_entry_points_fail_closed_when_provider_configuration_is_missing(string path)
+    {
+        using var factory = new ProductionExternalIdApiFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var response = await client.GetAsync(path);
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public void External_ID_identity_requires_stable_issuer_subject_email_and_verified_email_claim()
+    {
+        var verified = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+        [
+            new System.Security.Claims.Claim("iss", "https://issuer.example/"),
+            new System.Security.Claims.Claim("sub", "stable-subject"),
+            new System.Security.Claims.Claim("email", "person@example.test"),
+            new System.Security.Claims.Claim("email_verified", "true"),
+        ], "test"));
+        var unverified = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+        [
+            new System.Security.Claims.Claim("iss", "https://issuer.example/"),
+            new System.Security.Claims.Claim("sub", "stable-subject"),
+            new System.Security.Claims.Claim("email", "person@example.test"),
+            new System.Security.Claims.Claim("email_verified", "false"),
+        ], "test"));
+
+        Assert.True(ExternalIdIdentityClaims.HasVerifiedIdentity(verified));
+        Assert.False(ExternalIdIdentityClaims.HasVerifiedIdentity(unverified));
+    }
+}
+
+public sealed class ProductionExternalIdApiFactory : WebApplicationFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Production");
+        builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Authentication:DevelopmentTestMode"] = "false",
+        }));
+    }
+}
+
+public sealed class ApiFactory : WebApplicationFactory<Program>
+{
+    public ApiFactory() => Environment.SetEnvironmentVariable("Authentication__DevelopmentTestMode","true");
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+        builder.ConfigureTestServices(services=>{
+            services.RemoveAll<IAuditWriter>();
+            services.AddSingleton<RecordingAuditWriter>();
+            services.AddSingleton<IAuditWriter>(provider=>provider.GetRequiredService<RecordingAuditWriter>());
+            services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        });
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if(disposing) Environment.SetEnvironmentVariable("Authentication__DevelopmentTestMode",null);
+        base.Dispose(disposing);
+    }
+}
+
+public sealed class RecordingAuditWriter : IAuditWriter
+{
+    private readonly ConcurrentQueue<AuditWrite> _events=[];
+    public IReadOnlyCollection<AuditWrite> Events => _events.ToArray();
+    public Task WriteAsync(AuditWrite entry, CancellationToken cancellationToken=default) { _events.Enqueue(entry); return Task.CompletedTask; }
+}
