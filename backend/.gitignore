@@ -1,0 +1,8 @@
+.packages/
+.http-cache/
+.dotnet-home/
+.tools/
+.vs/
+build.log
+**/bin/
+**/obj/
