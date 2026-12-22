@@ -32,11 +32,10 @@ builder.Services.AddHealthChecks();
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddSingleton<LocalDevelopmentSessionStore>();
-    var localApiBaseAddress = builder.Configuration["VGPT_LOCAL_API_BASE_URL"] ?? "http://localhost:5119/";
+    var localApiBaseAddress = builder.Configuration["VGPT_LOCAL_API_BASE_URL"] ?? "https://localhost:7005/";
     if (!Uri.TryCreate(localApiBaseAddress, UriKind.Absolute, out var localApiUri) ||
-        (localApiUri.Scheme != Uri.UriSchemeHttps && localApiUri.Scheme != Uri.UriSchemeHttp) ||
-        (localApiUri.Scheme == Uri.UriSchemeHttp && !IsLoopbackHost(localApiUri.Host)))
-        throw new InvalidOperationException("VGPT_LOCAL_API_BASE_URL must use HTTPS or a loopback HTTP address.");
+        localApiUri.Scheme != Uri.UriSchemeHttps)
+        throw new InvalidOperationException("VGPT_LOCAL_API_BASE_URL must use HTTPS.");
     builder.Services.AddHttpClient("vgpt-resource-api", client => client.BaseAddress = localApiUri);
 }
 builder.Services.AddAntiforgery(options =>
@@ -288,12 +287,6 @@ static async Task<Vgpt.Domain.User?> ResolveUserAsync(ClaimsPrincipal principal,
 }
 
 static bool IsLocalPath(string? value) => !string.IsNullOrWhiteSpace(value) && value.StartsWith('/') && !value.StartsWith("//", StringComparison.Ordinal) && !value.Contains('\\');
-
-static bool IsLoopbackHost(string host)
-{
-    if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)) return true;
-    return System.Net.IPAddress.TryParse(host, out var address) && System.Net.IPAddress.IsLoopback(address);
-}
 
 static string BuildConnectionString(IConfiguration config)
 {
