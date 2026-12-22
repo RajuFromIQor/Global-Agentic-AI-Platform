@@ -26,11 +26,33 @@ public static class LocalDevelopmentAuthEndpoints
             return Results.Ok(new { requestToken = tokens.RequestToken });
         }).AllowAnonymous();
 
-        app.MapPost("/bff/auth/local-register", async (DevelopmentRegistrationRequest? request, HttpContext context, IConfiguration configuration, IAntiforgery antiforgery, VgptDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
+        app.MapPost("/bff/auth/local-register", async (DevelopmentRegistrationRequest? request, HttpContext context, IConfiguration configuration, IAntiforgery antiforgery, VgptDbContext db, IPasswordHasher<User> hasher, ILoggerFactory loggerFactory, IWebHostEnvironment environment, CancellationToken ct) =>
         {
             SetNoStore(context);
             try { await antiforgery.ValidateRequestAsync(context); }
-            catch (AntiforgeryValidationException) { return Results.BadRequest(new { error = "The registration request could not be validated." }); }
+            catch (AntiforgeryValidationException exception)
+            {
+                if (environment.IsDevelopment())
+                {
+                    var logger = loggerFactory.CreateLogger(nameof(LocalDevelopmentAuthEndpoints));
+
+                    static string OriginAuthority(string? value) =>
+                        Uri.TryCreate(value, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Authority) : "absent-or-invalid";
+
+                    logger.LogWarning(
+                        "Development registration antiforgery validation failed. ExceptionType={ExceptionType} ExceptionMessage={ExceptionMessage} HasAntiforgeryCookie={HasAntiforgeryCookie} HasRequestTokenHeader={HasRequestTokenHeader} Scheme={Scheme} Host={Host} OriginAuthority={OriginAuthority} RefererAuthority={RefererAuthority}",
+                        exception.GetType().FullName,
+                        exception.Message,
+                        context.Request.Cookies.ContainsKey("__Host-vgpt.csrf"),
+                        context.Request.Headers.ContainsKey("X-VGPT-CSRF"),
+                        context.Request.Scheme,
+                        context.Request.Host.Value,
+                        OriginAuthority(context.Request.Headers.Origin),
+                        OriginAuthority(context.Request.Headers.Referer));
+                }
+
+                return Results.BadRequest(new { error = "The registration request could not be validated." });
+            }
             var fullName = request?.FullName?.Trim(); var email = request?.Email?.Trim().ToLowerInvariant(); var username = request?.Username?.Trim(); var password = request?.Password;
             if (string.IsNullOrWhiteSpace(fullName) || fullName.Length > 200 || string.IsNullOrWhiteSpace(email) || email.Length > 320 || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email) || string.IsNullOrWhiteSpace(username) || username.Length is < 3 or > 64 || !System.Text.RegularExpressions.Regex.IsMatch(username, "^[A-Za-z0-9._-]+$") || password is null || password.Length is < 12 or > 128 || !password.Any(char.IsLetter) || !password.Any(char.IsDigit) || !string.Equals(password, request?.ConfirmPassword, StringComparison.Ordinal))
                 return Results.BadRequest(new { error = "Check the registration details and password requirements." });
