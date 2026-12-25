@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
@@ -13,19 +14,39 @@ using Vgpt.Api;
 using Vgpt.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
-var developmentTestAuth = builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("Authentication:DevelopmentTestMode");
+var isolatedFixtureMode = builder.Configuration.GetValue<bool>("Authentication:IsolatedFixtureMode");
+var developmentTestAuth = builder.Environment.IsDevelopment() &&
+    (builder.Configuration.GetValue<bool>("Authentication:DevelopmentTestMode") || isolatedFixtureMode);
 if (!builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("Authentication:DevelopmentTestMode"))
     throw new InvalidOperationException("Development test authentication cannot be enabled outside Development.");
 var localDevelopmentAuth = builder.Environment.IsDevelopment()
     ? LocalDevelopmentAuthOptions.FromConfiguration(builder.Configuration)
     : null;
 
-var connectionString = BuildConnectionString(builder.Configuration);
+var connectionString = DatabaseConnectionStringFactory.Build(builder.Configuration);
+if (isolatedFixtureMode)
+    IsolatedFixtureMode.ValidateStartup(builder.Environment, builder.Configuration, connectionString);
 builder.Services.AddDbContext<VgptDbContext>(options => options.UseNpgsql(connectionString, o=>o.MigrationsAssembly(typeof(VgptDbContext).Assembly.FullName)));
+if (builder.Environment.IsDevelopment())
+{
+    var keyRingPath = builder.Configuration["DataProtection:KeyRingPath"] ?? Environment.GetEnvironmentVariable("VGPT_DATA_PROTECTION_KEYS_PATH");
+    if (!string.IsNullOrWhiteSpace(keyRingPath))
+    {
+        var fullKeyRingPath = Path.GetFullPath(keyRingPath);
+        if (!Directory.Exists(fullKeyRingPath))
+            throw new InvalidOperationException("The configured Development Data Protection key-ring directory does not exist.");
+        builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(fullKeyRingPath));
+    }
+}
 builder.Services.AddScoped<IPasswordHasher<Vgpt.Domain.User>, PasswordHasher<Vgpt.Domain.User>>();
 builder.Services.AddScoped<IAuditWriter, AuditWriter>();
 builder.Services.AddScoped<IDatabaseReadinessProbe, EfDatabaseReadinessProbe>();
 builder.Services.AddScoped<ILocalDevelopmentUserProvisioner, EfLocalDevelopmentUserProvisioner>();
+builder.Services.AddScoped<RoleAccessReadService>();
+builder.Services.AddScoped<PermissionAuthorizationService>();
+builder.Services.AddScoped<IPermissionEvaluator>(services => services.GetRequiredService<PermissionAuthorizationService>());
+builder.Services.AddScoped<RoleManagementCommandService>();
+builder.Services.AddScoped<ApprovalWorkflowService>();
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 
@@ -202,8 +223,19 @@ app.Use(async (context, next) =>
     await audit.WriteAsync(new AuditWrite("platform",null,null,userId,actor,action,"api_endpoint",context.Request.Path.Value,"authz",outcome,System.Diagnostics.Activity.Current?.TraceId.ToString(),null,null,new Dictionary<string,string?> { ["category"]="authentication_authorization",["reasonCode"]=$"http_{context.Response.StatusCode}" }),context.RequestAborted);
 });
 app.UseAuthorization();
-if (app.Environment.IsDevelopment()) app.MapLocalDevelopmentAuthEndpoints();
+if (isolatedFixtureMode)
+{
+    await using var fixtureScope = app.Services.CreateAsyncScope();
+    await IsolatedFixtureMode.ValidateDatabaseAsync(fixtureScope.ServiceProvider.GetRequiredService<VgptDbContext>(), app.Configuration);
+}
+if (app.Environment.IsDevelopment())
+{
+    app.MapLocalDevelopmentAuthEndpoints();
+    if (isolatedFixtureMode) app.MapIsolatedFixtureAuthEndpoints();
+}
 else app.MapExternalIdAuthEndpoints();
+app.MapRoleManagementEndpoints();
+app.MapApprovalWorkflowEndpoints();
 app.MapHealthChecks("/health").AllowAnonymous();
 app.MapGet("/health/ready", async (IDatabaseReadinessProbe probe, CancellationToken cancellationToken) =>
 {
@@ -233,17 +265,49 @@ app.MapGet("/api/auth/me", async (ClaimsPrincipal principal, VgptDbContext db, C
     if (user is null) return Results.Unauthorized();
     return Results.Ok(new { user.Id, user.DisplayName, user.Email, user.Status });
 }).RequireAuthorization("AuthenticatedApi");
-app.MapGet("/api/tenants", async (ClaimsPrincipal principal, VgptDbContext db, CancellationToken ct) => {
+app.MapGet("/api/tenants", async (ClaimsPrincipal principal, VgptDbContext db, PermissionAuthorizationService authorization, CancellationToken ct) => {
     var user=await ResolveUserAsync(principal,db,builder.Configuration,ct);
     if(user is null)return Results.Unauthorized();
     var rows=await (from m in db.TenantMemberships.AsNoTracking() join t in db.Tenants.AsNoTracking() on m.TenantId equals t.Id where m.UserId==user.Id&&m.Status=="active"&&t.Status=="active" select new { t.Id,t.Name,t.Status,MembershipStatus=m.Status }).ToListAsync(ct);
-    return Results.Ok(rows);
+    var permitted = new List<object>();
+    foreach (var row in rows)
+        if ((await authorization.EvaluateAsync(user.Id, "company.profile.read", new PermissionScope("tenant", row.Id), ct)).Allowed) permitted.Add(row);
+    return Results.Ok(permitted);
 }).RequireAuthorization("AuthenticatedApi");
-app.MapGet("/api/projects", async (ClaimsPrincipal principal, VgptDbContext db, CancellationToken ct) => {
+app.MapGet("/api/projects", async (ClaimsPrincipal principal, VgptDbContext db, PermissionAuthorizationService authorization, CancellationToken ct) => {
     var user=await ResolveUserAsync(principal,db,builder.Configuration,ct);
     if(user is null)return Results.Unauthorized();
     var rows=await (from m in db.ProjectMemberships.AsNoTracking() join p in db.Projects.AsNoTracking() on new {m.TenantId,m.ProjectId} equals new {p.TenantId,ProjectId=p.Id} join tm in db.TenantMemberships.AsNoTracking() on new {m.TenantId,m.UserId} equals new {tm.TenantId,tm.UserId} where m.UserId==user.Id&&m.Status=="active"&&p.Status=="active"&&tm.Status=="active" select new {p.Id,m.TenantId,p.Name,p.Description,p.Status,MembershipStatus=m.Status}).ToListAsync(ct);
-    return Results.Ok(rows);
+    var permitted = new List<object>();
+    foreach (var row in rows)
+        if ((await authorization.EvaluateAsync(user.Id, "project.metadata.read", new PermissionScope("project", row.TenantId, row.Id), ct)).Allowed) permitted.Add(row);
+    return Results.Ok(permitted);
+}).RequireAuthorization("AuthenticatedApi");
+app.MapGet("/api/roles", async (RoleAccessReadService roles, CancellationToken ct) =>
+    Results.Ok(await roles.GetCatalogueAsync(ct)))
+    .RequireAuthorization("AuthenticatedApi");
+app.MapGet("/api/permission-definitions", async (VgptDbContext db, CancellationToken ct) =>
+    Results.Ok(await db.PermissionDefinitions.AsNoTracking().OrderBy(x => x.PermissionKey).ThenByDescending(x => x.Version)
+        .Select(x => new { permissionKey = x.PermissionKey, version = x.Version, resourceType = x.ResourceType, action = x.Action, compatibleScopes = x.CompatibleScopes, enabled = x.IsEnabled, requiresHumanApproval = x.RequiresHumanApproval, description = x.Description }).ToListAsync(ct)))
+    .RequireAuthorization("AuthenticatedApi");
+app.MapGet("/api/access/me", async (ClaimsPrincipal principal, VgptDbContext db, RoleAccessReadService roles, CancellationToken ct) => {
+    var user = await ResolveUserAsync(principal, db, builder.Configuration, ct);
+    if (user is null) return Results.Unauthorized();
+    return Results.Ok(await roles.GetCurrentUserAccessAsync(user.Id, ct));
+}).RequireAuthorization("AuthenticatedApi");
+app.MapGet("/api/tenants/{tenantId:guid}/members", async (Guid tenantId, int? page, int? pageSize, ClaimsPrincipal principal, VgptDbContext db, PermissionAuthorizationService authorization, RoleAccessReadService roles, CancellationToken ct) => {
+    var user = await ResolveUserAsync(principal, db, builder.Configuration, ct);
+    if (user is null) return Results.Unauthorized();
+    var decision = await authorization.EvaluateAsync(user.Id, "company.members.read", new PermissionScope("tenant", tenantId), ct);
+    if (!decision.Allowed) return Results.Problem("Company membership access is denied.", statusCode: StatusCodes.Status403Forbidden);
+    return Results.Ok(await roles.GetCompanyMembersAsync(tenantId, page ?? 1, pageSize ?? 50, ct));
+}).RequireAuthorization("AuthenticatedApi");
+app.MapGet("/api/tenants/{tenantId:guid}/projects/{projectId:guid}/members", async (Guid tenantId, Guid projectId, int? page, int? pageSize, ClaimsPrincipal principal, VgptDbContext db, PermissionAuthorizationService authorization, RoleAccessReadService roles, CancellationToken ct) => {
+    var user = await ResolveUserAsync(principal, db, builder.Configuration, ct);
+    if (user is null) return Results.Unauthorized();
+    var decision = await authorization.EvaluateAsync(user.Id, "project.members.read", new PermissionScope("project", tenantId, projectId), ct);
+    if (!decision.Allowed) return Results.Problem("Project membership access is denied.", statusCode: StatusCodes.Status403Forbidden);
+    return Results.Ok(await roles.GetProjectMembersAsync(tenantId, projectId, page ?? 1, pageSize ?? 50, ct));
 }).RequireAuthorization("AuthenticatedApi");
 if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("Database:SeedDevelopmentData"))
 {
@@ -287,23 +351,5 @@ static async Task<Vgpt.Domain.User?> ResolveUserAsync(ClaimsPrincipal principal,
 }
 
 static bool IsLocalPath(string? value) => !string.IsNullOrWhiteSpace(value) && value.StartsWith('/') && !value.StartsWith("//", StringComparison.Ordinal) && !value.Contains('\\');
-
-static string BuildConnectionString(IConfiguration config)
-{
-    var raw=config.GetConnectionString("Vgpt");
-    if(!string.IsNullOrWhiteSpace(raw)) return raw;
-    var user=Environment.GetEnvironmentVariable("VGPT_DB_USER");
-    var password=Environment.GetEnvironmentVariable("VGPT_DB_PASSWORD");
-    var csb=new NpgsqlConnectionStringBuilder {
-        Host=Environment.GetEnvironmentVariable("VGPT_DB_HOST") ?? "127.0.0.1",
-        Port=int.TryParse(Environment.GetEnvironmentVariable("VGPT_DB_PORT"),out var port)?port:5432,
-        Database=Environment.GetEnvironmentVariable("VGPT_DB_NAME") ?? "vgpt_dev",
-        Username=user ?? "",
-        Password=password ?? "",
-        Timeout=5,
-        IncludeErrorDetail=false
-    };
-    return csb.ConnectionString;
-}
 
 public partial class Program { }

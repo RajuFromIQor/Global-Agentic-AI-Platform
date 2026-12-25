@@ -12,12 +12,20 @@ public sealed class DatabaseModelTests
     private static VgptDbContext CreateContext() => new(new DbContextOptionsBuilder<VgptDbContext>().UseNpgsql("Host=localhost;Database=vgpt_model_only;Username=model;Password=not-used").Options);
 
     [Fact]
-    public void Model_contains_exactly_the_twelve_approved_entities()
+    public void PostgreSql_model_matches_the_latest_migration_snapshot()
+    {
+        using var db = CreateContext();
+        Assert.NotEmpty(db.Database.GetMigrations());
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
+    public void Model_contains_the_twelve_mvp_entities_and_q04_authorization_entities()
     {
         using var db=CreateContext();
         var entities=db.Model.GetEntityTypes().Select(x=>x.GetTableName()!).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(12,entities.Count);
-        Assert.Equal(new[] { "tenants","users","roles","tenant_memberships","tenant_membership_roles","projects","project_memberships","project_membership_roles","platform_role_assignments","role_permission_grants","audit_events","platform_audit_events" }.ToHashSet(StringComparer.Ordinal),entities);
+        Assert.Equal(17,entities.Count);
+        Assert.Equal(new[] { "tenants","users","roles","tenant_memberships","tenant_membership_roles","projects","project_memberships","project_membership_roles","platform_role_assignments","role_permission_grants","audit_events","platform_audit_events","development_user_credentials","permission_definitions","approval_requests","approval_reviews","approval_reviewer_assignments" }.ToHashSet(StringComparer.Ordinal),entities);
     }
 
     [Fact]
@@ -42,6 +50,18 @@ public sealed class DatabaseModelTests
         var row=new AuditEvent { Id=Guid.NewGuid(), TenantId=Guid.NewGuid(), ActorType="human", Action="test", ResourceType="unit", SafePayload="{}" };
         db.AuditEvents.Attach(row);
         db.Entry(row).State=state;
+        Assert.Throws<InvalidOperationException>(()=>db.SaveChanges());
+    }
+
+    [Theory]
+    [InlineData(EntityState.Modified)]
+    [InlineData(EntityState.Deleted)]
+    public void Approval_review_history_cannot_be_updated_or_deleted_through_the_context(EntityState state)
+    {
+        using var db=CreateContext();
+        var review=new ApprovalReview { Id=Guid.NewGuid(), ApprovalRequestId=Guid.NewGuid(), ReviewerUserId=Guid.NewGuid(), Decision="approved", DecidedAt=DateTimeOffset.UtcNow, CorrelationId="unit-test" };
+        db.ApprovalReviews.Attach(review);
+        db.Entry(review).State=state;
         Assert.Throws<InvalidOperationException>(()=>db.SaveChanges());
     }
 
@@ -70,5 +90,29 @@ public sealed class DatabaseModelTests
         Assert.Equal(2,document.RootElement.EnumerateObject().Count());
         Assert.DoesNotContain("secret",payload,StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("private payload",payload,StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Audit_payload_retains_only_safe_scope_bound_RBAC_trace_fields()
+    {
+        var payload = AuditPayloadSanitizer.Serialize(new Dictionary<string, string?>
+        {
+            ["scopeType"] = "project",
+            ["tenantId"] = "00000000-0000-0000-0000-000000000001",
+            ["projectId"] = "00000000-0000-0000-0000-000000000002",
+            ["roleId"] = "10000000-0000-0000-0000-000000000004",
+            ["targetUserId"] = "00000000-0000-0000-0000-000000000003",
+            ["permissionKey"] = "project.metadata.read",
+            ["effect"] = "allow",
+            ["resultCode"] = "actor_authority_ceiling",
+            ["email"] = "private@example.test",
+            ["token"] = "secret-token",
+        });
+        using var document = JsonDocument.Parse(payload);
+        Assert.Equal(8, document.RootElement.EnumerateObject().Count());
+        Assert.Contains("project.metadata.read", payload, StringComparison.Ordinal);
+        Assert.Contains("actor_authority_ceiling", payload, StringComparison.Ordinal);
+        Assert.DoesNotContain("private@example.test", payload, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-token", payload, StringComparison.Ordinal);
     }
 }

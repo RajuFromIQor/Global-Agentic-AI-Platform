@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { startExternalIdFlow, type ExternalAuthIntent } from "../../services/auth-client";
+import { registerAndRedirect } from "../../services/registration-flow";
 import { Button } from "../ui/primitives";
 import { BrandMark } from "./brand";
 import { registerLocal } from "../../services/auth-client";
@@ -21,6 +23,7 @@ function flowStatus(search: string): string {
 }
 
 export function ExternalAuthPage({ kind }: { kind: AuthPageKind }) {
+  const router = useRouter();
   const [status, setStatus] = useState("");
   const [starting, setStarting] = useState(false);
   const [fullName, setFullName] = useState(""); const [email, setEmail] = useState(""); const [username, setUsername] = useState(""); const [password, setPassword] = useState(""); const [confirmPassword, setConfirmPassword] = useState(""); const [error, setError] = useState(""); const [success, setSuccess] = useState("");
@@ -37,13 +40,13 @@ export function ExternalAuthPage({ kind }: { kind: AuthPageKind }) {
       : "Continue to the Microsoft Entra External ID sign-in page and choose Forgot password. The provider verifies your identity and manages recovery; vGPT never receives or stores your password."}</p>
     {status && <p className="login-error" role="status">{status}</p>}
     {process.env.NODE_ENV === "development"
-      ? registration ? <form className="login-form" onSubmit={async event => { event.preventDefault(); setError(""); setSuccess(""); if (password !== confirmPassword) { setError("Passwords do not match."); return; } setStarting(true); try { await registerLocal({ fullName, email, username, password, confirmPassword }); setSuccess("Account created. Sign in with your username or email and password."); } catch (e) { setError(e instanceof Error ? e.message : "Registration failed."); } finally { setStarting(false); } }}>
+      ? registration ? <form className="login-form" onSubmit={async event => { event.preventDefault(); setError(""); setSuccess(""); if (password !== confirmPassword) { setError("Passwords do not match."); return; } setStarting(true); try { await registerAndRedirect(() => registerLocal({ fullName, email, username, password, confirmPassword }), setSuccess, destination => router.push(destination)); } catch (e) { setError(e instanceof Error ? e.message : "Registration failed."); } finally { setStarting(false); } }}>
           <label htmlFor="register-name">Full name</label><input id="register-name" autoComplete="name" required maxLength={200} value={fullName} onChange={e=>setFullName(e.target.value)}/>
           <label htmlFor="register-email">Email</label><input id="register-email" type="email" autoComplete="email" required maxLength={320} value={email} onChange={e=>setEmail(e.target.value)}/>
           <label htmlFor="register-username">Username</label><input id="register-username" autoComplete="username" required minLength={3} maxLength={64} pattern="[A-Za-z0-9._-]+" value={username} onChange={e=>setUsername(e.target.value)}/>
           <label htmlFor="register-password">Password (12–128 characters, with letters and numbers)</label><input id="register-password" type={showPassword ? "text" : "password"} autoComplete="new-password" required minLength={12} maxLength={128} value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" className="btn btn-secondary" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? "Hide" : "Show"}</button>
           <label htmlFor="register-confirm">Confirm password</label><input id="register-confirm" type={showConfirmation ? "text" : "password"} autoComplete="new-password" required value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/><button type="button" className="btn btn-secondary" onClick={()=>setShowConfirmation(v=>!v)} aria-label={showConfirmation ? "Hide confirmation" : "Show confirmation"}>{showConfirmation ? "Hide" : "Show"}</button>
-          {error && <p className="login-error" role="alert">{error}</p>}{success && <p role="status">{success}</p>}<Button type="submit" disabled={starting}>{starting ? "Creating account…" : "Create account"}</Button>
+          {error && <p className="login-error" role="alert">{error}</p>}{success && <p role="status">{success}</p>}<Button type="submit" disabled={starting || Boolean(success)}>{starting ? "Creating account…" : "Create account"}</Button>
         </form> : <div className="notice" role="status">Production account registration and recovery use Microsoft Entra External ID and are unavailable in this Development screen.</div>
       : <>
         {registration && <p className="notice">Email verification is handled on the identity-provider page. If a verification code expires, request another there when the configured flow supports resend.</p>}

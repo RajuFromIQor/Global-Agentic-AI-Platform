@@ -1,15 +1,14 @@
 "use client";
 import { useCallback, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, Check, X, RotateCcw, Square, ArrowRight } from "lucide-react";
+import { Plus, Pencil, Trash2, Check, X, RotateCcw, Square } from "lucide-react";
 import type { Project, Resource, ResourceKind, Status } from "../../types/domain";
 import { useDemo } from "../../services/demo-context";
 import { addAudit, makeId, scopedResources, upsertResource } from "../../services/demo-service";
 import { resourceConfig } from "../../config/resource-config";
 import { projectUrl } from "../../config/navigation";
-import { Badge, Button, EmptyState, Modal, PageHeader } from "../../components/ui/primitives";
+import { Badge, Button, Modal, PageHeader } from "../../components/ui/primitives";
 import { ResourceTable } from "../../components/ui/data-table";
 import { ResourceForm } from "./resource-form";
 export function ResourcePage({project,kind,global=false,selectedId}:{project?:Project;kind:ResourceKind;global?:boolean;selectedId?:string}) {

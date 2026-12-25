@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerAndRedirect, registrationSuccessMessage } from "../services/registration-flow";
+import { registerAndRedirect, registrationSuccessMessage, registrationSuccessStatus } from "../services/registration-flow";
 
 afterEach(() => vi.useRealTimers());
 
@@ -11,13 +11,16 @@ describe("Development registration navigation", () => {
 
     await registerAndRedirect(async () => undefined, showSuccess, navigateToLogin);
 
-    expect(showSuccess).toHaveBeenCalledWith("Account created successfully. Redirecting to sign in...");
+    expect(showSuccess).toHaveBeenCalledWith("Account created. Sign in with your username or email and password.");
     expect(navigateToLogin).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_999);
     expect(navigateToLogin).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(navigateToLogin).toHaveBeenCalledOnce();
-    expect(registrationSuccessMessage).toBe("Account created successfully. Redirecting to sign in...");
+    expect(navigateToLogin).toHaveBeenCalledWith("/login?registration=success");
+    expect(registrationSuccessMessage).toBe("Account created. Sign in with your username or email and password.");
+    expect(registrationSuccessStatus("?registration=success")).toBe(registrationSuccessMessage);
+    expect(registrationSuccessStatus("?registration=other")).toBe("");
   });
 
   it("does not show success or schedule navigation when account creation fails", async () => {

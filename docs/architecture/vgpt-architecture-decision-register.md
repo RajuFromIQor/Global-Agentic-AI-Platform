@@ -16,7 +16,9 @@ On 2026-12-18 the project owner confirmed Next.js, React, and TypeScript for the
 
 The recorded rationale is to use the owner-selected C# backend direction, retain PostgreSQL as the relational store, place Microsoft Agent Framework in its planned implementation phase, and preserve project-specific execution isolation. This technology confirmation is limited to technology direction and the high-level isolation requirement. It does not select framework/package versions, API contracts, database schema or migrations, exact Q-04 permission grants, cloud services, the Layer C trust boundary, provisioning, agent contracts, or workflow execution semantics. Q-03's identity direction is separately approved by the project owner and recorded in that decision entry; Entra deployment licensing/capability verification remains a prerequisite.
 
-The Architecture Decision Register preserves its original 20 decisions and adds linked decision AUTH-01 to record the owner's later production identity-provider refinement without changing Q-03. The owner approval instruction applies to ARCH-01 through ARCH-06 and Q-03, Q-04, Q-09, Q-10 and Q-11; a later owner approval dated 2026-12-19 approves AUTH-01 at the production provider-direction level. Outcomes and remaining clarification needs are recorded in their entries; Q-07, Q-08, Q-13 through Q-15 and ARCH-07 through ARCH-09 retain their prior pending/open status; Q-12 policy baseline is approved, with legal/contractual and implementation details outstanding.
+The Architecture Decision Register preserves its original 20 decisions and adds linked decision AUTH-01 to record the owner's later production identity-provider refinement without changing Q-03. Owner approvals are recorded at their supported scope. On 2026-12-21, ARCH-02, ARCH-03, ARCH-04, ARCH-05, ARCH-06, ARCH-08 and the Q-13 configurable provider/runtime support principle were approved. Q-07, Q-08, Q-09, Q-10, Q-11, Q-14 and Q-15 retain unresolved decisions or details; ARCH-07 and ARCH-09 remain proposed for review. Q-12 policy baseline is approved, with legal/contractual and implementation details outstanding.
+
+On 2026-12-21 the project owner approved ARCH-02 Option B, ARCH-03 Option B, ARCH-04 Option C, ARCH-05 Option B, ARCH-06 Option B, ARCH-08 Option B, and the Q-13 principle of configurable provider/runtime support without prematurely committing to multiple runtime providers. The approved outcomes and safeguards are recorded in the corresponding entries below. Remaining decision details are explicitly separated from those approvals.
 
 ## 2. Decision index
 
@@ -108,33 +110,33 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 ### Q-04 — Role and resource permission matrix
 
-**Current status** — Approved role baseline, authorization boundaries and support for configurable resource-level grants; specific grant values and resolution semantics remain unresolved.
+**Current status** — The five-role baseline, mandatory boundaries, and seven additional Q-04 architecture safeguards were explicitly approved by the project owner on 2026-12-21. The detailed architecture proposal is `outputs/q-04-rbac-architecture-proposal.md`; candidate permission keys and role cells are in `outputs/q-04-permission-key-matrix-proposal.md` and remain unapproved. The bootstrap procedure, Q-11 and Q-15 dependencies, and staged migration plan remain open. No implementation is authorized.
 
-**Problem statement** — The owner has approved five baseline roles and mandatory authorization rules. Exact per-role, per-action, per-tenant/project/resource grants remain to be configured and approved.
+**Problem statement** — The approved role labels do not define permission keys, effective access semantics, custom-role lifecycle, grant delegation, revocation behavior, or which data/API operations each role may perform. The existing role/grant schema and read-only role catalogue do not yet provide an effective authorization model.
 
-**Proposed recommendation** — Record the approved role baseline: Platform Admin (global platform administration); Company Admin (company and tenant administration); Project Admin (project administration); Project Member (authorized project operations); Viewer (read-only access). Support configurable resource-level grants with explicit scope and least-privilege enforcement. The owner has not approved concrete role/action/resource grant values or conflict-resolution behavior; do not infer them from role titles.
+**Proposed recommendation** — Record the owner-approved decisions: (1) database-backed, versioned permission-definition catalogue with resource/action keys and explicit compatible scopes; unknown/disabled/incompatible permissions fail closed; seed definitions only and no grants; (2) no cross-scope inheritance, default deny, explicit deny supported and overrides applicable allows, same-exact-scope allows combine, resource deny overrides broader project allow, and active membership/resource ownership are mandatory server-side checks; (3) no self-grant/elevation, exact-scope administrator authority, and grant ceiling no greater than the actor’s approved ceiling; privileged/platform grants and protected access changes blocked until Q-11 defines actions/approvers, with no assumed two-person workflow; (4) exactly the existing five system roles, stable IDs protected against delete/rename/scope change, and custom tenant/project roles deferred; (5) additive DB architecture approved in principle, subject to a reviewed staged migration plan, verified-only backfill and no invented grants/assignments; (6) no permission cache initially, current-state check per request plus sensitive commit/resumption checks, and separate decision required for any future cache; and (7) no general Platform Admin bootstrap shortcut—dedicated verified tenant-specific first Company Admin process, evidence of tenant-owner/authorized-representative status, Company Admin authority limited to that tenant, and no automatic project-data access. Bootstrap implementation remains blocked until the exact procedure is documented and approved. The concrete permission-key matrix remains a separate proposal and is not approved.
 
-**Alternatives** — Role-only checks are simpler but cannot express project/resource scope. Attribute-only rules are flexible but harder to review.
+**Alternatives** — A code-only permission list avoids a DB catalogue but lacks relational reference integrity and a centralized reviewable definition source. Hardcoded role-name checks are simple but brittle and cannot express scoped grants. Attribute-only authorization is expressive but harder to review. Role inheritance could reduce repeated grants but risks unintended privilege propagation and is rejected by the approved no-inheritance rule. The owner-approved architecture uses a versioned DB-backed permission-definition catalogue and scoped grants; each concrete grant remains open.
 
-**Advantages and disadvantages** — The five-role baseline and explicit scoped grants support least-privilege configuration. The flexible grant model requires a defined policy, review process and comprehensive authorization tests.
+**Advantages and disadvantages** — The approved safeguards make scope and revocation behavior explicit, fail closed for unknown definitions, prevent role inheritance and self-escalation, and allow an auditable least-privilege matrix. They require permission catalogue governance, reviewed additive schema/migration work, service/API policy enforcement, audit integration, and comprehensive tests. Deferring custom roles and initial caching limits initial operational complexity. No actual role grants or matrix cells are approved by this entry.
 
-**Security implications** — Users may belong to multiple companies. Company membership grants no automatic access to all projects; project membership grants no automatic access to all resources. Enforce authorization server-side in ASP.NET Core APIs. Agents and MCP tools cannot grant themselves permissions. Protected actions require authorized human approval. Platform Admin does not automatically receive customer project data access. UI visibility is advisory. Grant policy must not widen membership scope; exact grant values and overlap/precedence behavior remain unresolved.
+**Security implications** — Approved: default deny; no platform/tenant/project/resource inheritance; explicit deny wins; same-scope allows combine; resource deny overrides project allow; current active membership and verified resource ownership are mandatory; no self-grant/elevation; exact-scope management and actor authority ceiling; platform/privileged grants and protected access changes wait on Q-11; and no general Platform Admin bootstrap shortcut. Existing approved rules remain: multi-company membership; no automatic company-to-project or project-to-resource access; server-side authorization; agents/MCP cannot self-grant; human approval for protected actions; and no automatic Platform Admin access to customer project data. The exact matrix, project-creation authority, Viewer/Member permissions, audit visibility and bootstrap procedure remain open. Unknown keys and invalid scope must fail closed.
 
-**Cost and operational implications** — Maintain permission policy and review changes; avoid manual grants without audit.
+**Cost and operational implications** — A permission catalog and audit trail require governance and review. Per-request checks increase database/policy work but avoid stale authorization in the MVP. Any later cache requires a separately approved distributed invalidation design and cross-instance revocation tests. Custom roles add support and lifecycle complexity.
 
-**Database impact** — The owner-approved direction requires a separately assignable platform role, role grants that identify permission and scope, and enforced alignment between role scope and membership-assignment scope. Concrete grant values remain open. Platform vs tenant/project audit events must be stored separately under the owner's database direction.
+**Database impact** — Approved in principle: an additive permission-definition catalogue; role ownership/lifecycle; scoped grant/role/permission integrity; allow/deny effect; active-grant uniqueness; revocation-capable assignment history; and required indexes. Preserve all existing records and stable IDs; backfill only from verified relationships; never invent assignments or grants. A reviewed staged migration plan is required before any DDL or migration implementation. Existing role/membership/audit tables are reused. No schema, DDL, migration, data or grant was changed by recording this decision.
 
-**UI impact** — Display the five approved role names where roles are presented. Navigation/actions reflect backend-provided capabilities; do not imply company-wide project access or project-wide resource access. Platform Admin UI does not imply customer project data visibility. Exact action visibility awaits the grant matrix.
+**UI impact** — Preserve the existing vGPT Administration shell/mockup language and current read-only Role Management. The future UI must show active scope and backend-computed capabilities; hiding controls is never authorization. Do not add permission-driven controls or mutation UI until the matrix, bootstrap and grant authority are approved. Do not reveal cross-scope data.
 
-**Dependencies** — Q-03, ARCH-01, ARCH-02, Q-11
+**Dependencies** — Q-03/AUTH-01 (identity); ARCH-01/ARCH-02 (tenant and isolation); Q-11 (protected actions/eligible approvers and lifecycle); Q-12 (approved audit baseline, with legal/implementation detail open); Q-15 (named reviewers/sign-off); Q-09 (workflow action coverage); existing role/membership schema. Q-11 and Q-15 remain open and are not resolved here.
 
-**Required reviewers** — Security, Product, Architecture, Backend
+**Required reviewers** — Project Owner, Security, Product, Architecture, Backend, Database, QA; named decision owners remain subject to Q-15.
 
-**Acceptance criteria** — Proposed, not tested: (1) the authorization model lists exactly the five approved baseline roles; (2) a user assigned to two companies can access only resources allowed by explicit company, project and resource grants; (3) company membership alone does not authorize a project and project membership alone does not authorize a resource; (4) ASP.NET Core API checks deny unauthorized access regardless of UI state; (5) agent/MCP requests cannot alter grants; (6) a protected action cannot proceed without an authorized human approval; and (7) Platform Admin access to customer project data requires a separate explicit grant. Detailed permission combinations remain for separate approval.
+**Acceptance criteria** — Proposed and not tested: (1) all definitions use stable resource/action keys, compatible explicit scopes and unknown/disabled/incompatible definitions fail closed; (2) no default grants exist and only the five existing system roles are used; (3) scope inheritance is absent and explicit deny/default-deny precedence matches approved rules; (4) membership and resource ownership are checked server-side; (5) no self-grant or authority-ceiling bypass is possible; (6) revoked access is ineffective on the next authorization check and sensitive operations recheck at commit/resumption; (7) audit streams remain separated; (8) staged migration preserves existing IDs/records with verified-only backfill and zero invented grants; and (9) matrix-specific tests pass after all permission keys/cells are approved. Q-11 protected actions and Q-15 sign-off criteria remain outstanding. No tests were run by this documentation update.
 
-**Final decision** — Approved baseline roles: Platform Admin, Company Admin, Project Admin, Project Member and Viewer, with the scope descriptions above. Approved rules: multi-company membership is allowed; company membership does not grant all projects; project membership does not grant all resources; ASP.NET Core APIs enforce authorization server-side; agents and MCP tools cannot grant themselves permissions; protected actions require authorized human approval; and Platform Admin has no automatic customer project data access. Support configurable resource-level grants with explicit scope and least-privilege enforcement. Concrete permission keys, grant values, role combinations and conflict-resolution behavior remain unresolved and require separate approval.
+**Final decision** — Owner-approved on 2026-12-21: database-backed versioned permission definitions with explicit resource/action keys/scopes, fail-closed unknown/disabled/incompatible keys, definitions-only seed/no role grants; no scope inheritance/default deny/explicit deny-wins/same-exact-scope allow combination/resource deny overrides project allow; mandatory membership and resource ownership checks; no self-grant/elevation, exact-scope admin and actor authority ceiling; privileged/platform grants and protected access changes blocked pending Q-11 with no assumed two-person workflow; exactly five stable protected system roles and custom roles deferred; additive DB architecture in principle subject to reviewed staged migration; no initial permission cache and request-time evaluation plus sensitive-boundary recheck; and a dedicated verified tenant-specific first-Company-Admin bootstrap boundary with no general Platform Admin shortcut, tenant-owner/authorized-representative evidence, tenant-only Company Admin scope, no automatic project data, and implementation blocked pending exact procedure approval. Existing approved Q-04 baseline rules remain in force. Exact permission keys/matrix, project creation, Viewer/Member grants, audit visibility, bootstrap procedure, Q-11/Q-15 details, and migration plan remain open. No implementation is approved by this record.
 
-**Approval status** — Approved by explicit project-owner instructions, “Record Q-04 Authorization Decision” and “Close vGPT MVP Database Design Gaps,” for the five-role baseline, mandatory boundaries and support for configurable scoped resource-level grants under least-privilege enforcement. Specific grants and policy semantics remain open; no implementation is authorized.
+**Approval status** — Existing baseline plus the seven Q-04 decisions above approved by explicit owner instruction dated 2026-12-21. The permission-key matrix proposal remains **not approved**; the staged migration plan and Q-11/Q-15-dependent actions remain pending. Do not implement role grants/assignments, mutation APIs, schema/migrations, bootstrap, or capability-driven UI until each dependent decision and implementation prerequisite is resolved. Existing read-only Role Management remains unchanged.
 
 ### Q-07 — MVP scope and release boundary
 
@@ -286,6 +288,14 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 **Approval status** — Owner approved the protected-action human-approval principle in the project requirements. Q-11 is approved at this principle level only; its exact action and policy outcomes remain open.
 
+**Q-04 implementation review — recommendation only, not owner approval** — Until the owner closes these details, role/grant mutations and Company Admin bootstrap must remain fail-closed. Recommended policy: create immutable, target-bound, exact-scope approval requests; require an active requester and a different active reviewer with independently verified authority at the same platform/tenant/project scope; re-check both actors' current authority, target membership and policy version when consuming approval; use one-time atomic consumption with the privileged write; reject/cancel with bounded reason codes; expire pending requests after a proposed one-hour window; and audit every state transition with actor, target, scope, outcome and correlation ID. No reviewer identity is preassigned.
+
+**Q-04 implementation/test-host status** — The approval request/review persistence model and decision endpoints are not yet implemented; protected grants, revocations and assignments therefore remain fail-closed. The one-hour expiry, requester/reviewer separation, exact-scope authority, pending-only cancellation and two-reviewer platform threshold remain implementation recommendations and do not establish owner approval. The prior VSTest discovery stall was caused by the execution environment's denied loopback IPC (SocketException 10013); enabling turn-scoped local network access allowed focused and full test discovery/execution. Current completed tests and remaining acceptance evidence are recorded in `outputs/q04-approval-resource-authorization-continuation-report.md`.
+
+**Owner decisions required before enabling Q-04 writes** — (1) Approver authority: approve deriving reviewer eligibility from an existing same-scope authority grant, or name an approved reviewer capability/permission and authorize its addition to the permission catalog. (2) Approval validity: approve or change the proposed one-hour expiry and decide whether approval is single-reviewer or requires multiple reviewers for platform-level actions. (3) Rejection/cancellation: confirm whether a requester may cancel only while pending and whether rejected requests may be resubmitted as a new request (recommended: yes, new ID and audit trail). (4) Protected-action inventory: confirm that permission grant/revoke, role assignment/revoke, and first Company Admin bootstrap are Q-11 protected actions; no other action is enabled by this proposal. (5) Bootstrap root of trust: confirm the authorized platform-level actor/process that may initiate a one-time bootstrap for an existing verified user with an existing active tenant membership. Do not infer this identity from registration or membership alone.
+
+**Resource ownership boundary** — The current domain model contains tenants, projects, memberships, roles and grants, but no generic resource record/owner relation for documents, agents, repositories or other project resources. Project membership and a matching `project_id` do not prove ownership of an arbitrary resource. Resource-scoped grants therefore remain denied until a resource-specific owner service can validate the canonical resource ID, active tenant/project relationship and owner state. The Q-04 integration fixture now explicitly checks that a resource request with an otherwise matching project grant is denied with `resource_ownership_not_verified`; it does not treat test ownership as established.
+
 ### Q-12 — Retention, audit and export
 
 **Current status** — Approved for the Q-12 policy baseline by the project owner's current instruction. This does not approve the overall database schema, database creation, or any unlisted permission grant.
@@ -319,11 +329,11 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 **Schema note** — The separate owner-approved audit FK adjustment remains unchanged; `run_id` and `session_id` have no database-level FK validation in this phase.
 ### Q-13 — Cloud infrastructure and runtime support
 
-**Current status** — Needs User Decision (Step 4).
+**Current status** — Configurable provider/runtime support principle approved by the project owner on 2026-12-21; the initial support matrix and hosting targets remain open.
 
 **Problem statement** — Platform hosting and initial customer project target support are unselected and must be decided separately.
 
-**Proposed recommendation** — Evaluate Azure as a candidate for hosted platform deployment. Approve a minimal project-target matrix independently. Keep AWS and Kubernetes unapproved pending target-specific review.
+**Proposed recommendation** — Support configurable provider/runtime combinations, but do not prematurely commit to multiple runtime providers. Decide and validate the initial matrix separately. Azure remains a candidate; AWS and Kubernetes remain unapproved pending target-specific review.
 
 **Alternatives** — Local hosting avoids cloud dependency for a demo. Multi-cloud support broadens reach but increases operational burden.
 
@@ -343,9 +353,9 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 **Acceptance criteria** — A support matrix names platform hosting separately from project targets, with provider, runtime, region, owner and exclusions. Each candidate has access, security and cost review evidence before selection.
 
-**Final decision** — Not recorded.
+**Final decision** — Approved by the project owner on 2026-12-21: provider/runtime support is configurable; do not prematurely commit to multiple runtime providers. Azure remains a candidate and AWS/Kubernetes support remains unapproved until separately reviewed. The initial platform host, project-target matrix, regions, owners, cost envelope and deployment services are not selected.
 
-**Approval status** — Pending review. No approval recorded.
+**Approval status** — Approved for the configurable-support principle only. Initial provider/runtime support and platform hosting require separate owner review and target-specific security, operational and cost evidence.
 
 ### Q-14 — Capacity, performance and streaming targets
 
@@ -439,11 +449,11 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 ### ARCH-02 — Layer C workspace and trust boundary
 
-**Current status** — Owner-approved isolation direction; trust-boundary and implementation decisions remain open.
+**Current status** — Option B approved by the project owner on 2026-12-21; implementation and validation remain open.
 
-**Problem statement** — The isolation unit, identity and network boundary for untrusted project work are unresolved.
+**Problem statement** — The approved isolation unit is a per-run isolated workspace on shared worker infrastructure. Concrete platform controls, identity integration and validation evidence remain to be implemented.
 
-**Proposed recommendation** — Require project-scoped workspaces and short-lived workload authorization per run. Allow shared infrastructure only after threat-model validation. Restrict network, filesystem and resource use.
+**Proposed recommendation** — Approved Option B: provide a per-run isolated workspace on shared worker infrastructure. Enforce project/run isolation, short-lived workload identity, filesystem/network/resource/artifact restrictions, access rechecks, and quarantine after cleanup failure.
 
 **Alternatives** — Dedicated infrastructure strengthens separation at higher cost. Shared workers reduce cost but require strict isolation and cleanup.
 
@@ -463,17 +473,17 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 **Acceptance criteria** — Concurrent projects cannot access each other’s files, tools or secrets; revoked access and cleanup failures are handled safely.
 
-**Final decision** — Each project requires its own configurable, isolated execution environment (Layer C), with user and workload identities kept separate. The isolation unit, workspace mechanism, network/egress controls, provisioning, credential scope and cleanup behavior are not selected by this outcome.
+**Final decision** — Approved Option B on 2026-12-21: use a per-run isolated workspace on shared worker infrastructure. Enforce project and run isolation; issue short-lived workload identity; restrict filesystem, network, resource and artifact access; recheck authorization at access boundaries; and quarantine a workspace after cleanup failure so it cannot be unsafely reused. This preserves the separate user and workload identity requirement. No specific worker product, cloud provider, network allowlist, resource quota or provisioning implementation is selected here.
 
-**Approval status** — Owner approved the project-specific isolation direction and explicitly listed ARCH-02 as approved. Detailed trust-boundary and implementation recommendations remain open.
+**Approval status** — Approved by the project owner on 2026-12-21. Implementation details and threat-model/test evidence remain outstanding.
 
 ### ARCH-03 — Environment provisioning and lifecycle
 
-**Current status** — Owner approval stated; exact environment lifecycle outcome requires clarification.
+**Current status** — Option B approved by the project owner on 2026-12-21; implementation and validation remain open.
 
-**Problem statement** — Creation, confirmation, provisioning and retirement have no complete state contract.
+**Problem statement** — Lifecycle authority is split between customer-owned infrastructure and vGPT-owned project profile state and isolated run workspaces. Operational state contracts and implementation evidence remain to be established.
 
-**Proposed recommendation** — Separate project creation from authorized activation. Validate desired configuration, confirm provisioning where needed, track observed state and reconcile partial failures. Require explicit retirement authority.
+**Proposed recommendation** — Approved Option B: customer owns customer infrastructure; vGPT owns project profile state and isolated run workspaces; provisioning is limited to explicitly authorized scope; activation is approved by a project owner or authorized administrator; suspension, resumption and retirement follow the approved safeguards below.
 
 **Alternatives** — Manual setup reduces automation but adds drift. Automatic setup improves repeatability while increasing privilege and failure risk.
 
@@ -493,17 +503,17 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 **Acceptance criteria** — Repeated confirmation creates no duplicates; failed provisioning is reconcilable; retirement cannot delete unauthorized resources.
 
-**Final decision** — Not recorded. The project owner explicitly listed ARCH-03 as approved, but the available materials do not establish whether project creation is separate from provisioning, how activation/retirement works, or which recovery/lifecycle recommendation was accepted. Clarification is required; the proposed recommendation is not presumed adopted.
+**Final decision** — Approved Option B, “Split Environment Lifecycle Authority,” by the project owner on 2026-12-21. (1) Customer owns customer infrastructure; vGPT owns project profile state and isolated run workspaces. (2) vGPT provisions only resources in explicitly authorized scope. (3) A project owner or authorized administrator approves activation. (4) Suspension stops new runs; active runs enter controlled cancellation or safe checkpointing. (5) Resumption requires authorization and environment health checks. (6) vGPT retires only its own workspaces. (7) Customer-owned resources/data cannot be deleted without explicit target-specific authorization. (8) Failed cleanup quarantines the workspace and blocks unsafe reuse. (9) Audit records actor, tenant, project, target resource, action, approval and outcome. (10) Uncertain external side effects are not silently terminated or blindly retried. (11) Provisioning and cleanup retries are idempotent or reconciled. (12) Customer credentials are scoped, temporary where possible, and not unnecessarily exposed to agents.
 
-**Approval status** — Owner approval of ARCH-03 is stated in the project-owner approval instruction. Exact approved lifecycle outcome is not established.
+**Approval status** — Approved by the project owner on 2026-12-21. Implementation, lifecycle-state definitions, target-specific authorization and failure-recovery evidence remain outstanding; no infrastructure action is authorized by this documentation record.
 
 ### ARCH-04 — Company defaults and project overrides
 
-**Current status** — Owner-approved principle; precedence and propagation details remain open.
+**Current status** — Option C approved by the project owner on 2026-12-21; permitted override catalogue and propagation behavior remain open.
 
 **Problem statement** — Precedence, lock rules and propagation are unspecified.
 
-**Proposed recommendation** — Apply mandatory platform constraints and tenant policy first, then tenant defaults, then explicitly permitted project and environment overrides. Reject conflicts and pin effective configuration per run.
+**Proposed recommendation** — Approved Option C precedence: platform safety constraints → company policy and locked values → company defaults → permitted project overrides. Pin the effective configuration version to each run.
 
 **Alternatives** — Copying defaults is simple but drifts. Live inheritance reduces duplication but can change behavior unexpectedly.
 
@@ -523,17 +533,17 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 **Acceptance criteria** — For a locked setting, an override is rejected. For an overridable setting, a valid project value wins over the tenant default and an out-of-policy value is rejected. A run retains its effective profile version after a default changes.
 
-**Final decision** — Company-level defaults and permitted project-level overrides are required, with explicit precedence. The exact precedence hierarchy, locked fields, propagation to existing projects, and behavior for active runs are not recorded. The recommendation's specific ordering is not presumed approved.
+**Final decision** — Approved Option C on 2026-12-21: platform safety constraints take precedence over company policy and locked values, which take precedence over company defaults, which take precedence over permitted project overrides. Pin the effective configuration version to each run. The set of locked and overridable fields, default propagation to existing projects, and active-run behavior beyond version pinning remain open.
 
-**Approval status** — Owner approved the defaults/overrides principle and explicitly listed ARCH-04 as approved. Only the stated principle is recorded as approved; resolution details remain open.
+**Approval status** — Approved by the project owner on 2026-12-21 for the exact precedence and run-version pinning above. Field-level policy and propagation details remain open.
 
 ### ARCH-05 — Agent contracts and central orchestration
 
-**Current status** — Owner-approved orchestration direction; agent contracts and operating semantics remain open.
+**Current status** — Option B approved by the project owner on 2026-12-21; detailed contract schemas and execution implementation remain open.
 
 **Problem statement** — Role labels and runtime configuration do not define independent agent contracts or scheduler authority.
 
-**Proposed recommendation** — Define versioned input/output, work types, tools, resource limits and handoffs. Use a central authoritative coordinator to select permitted agents and persist run state. Pin agent versions.
+**Proposed recommendation** — Approved Option B: use versioned agent contracts and durable central orchestration. The orchestrator owns agent selection, authorization checkpoints, dependency scheduling and persisted run outcomes.
 
 **Alternatives** — A fixed single-agent flow is simpler but limits specialization. Independent schedulers increase flexibility but complicate governance.
 
@@ -553,17 +563,17 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 **Acceptance criteria** — A two-agent handoff records both version identifiers and the validated output reference. An invalid output is rejected before dispatch to the next agent. An unassigned tool invocation is denied.
 
-**Final decision** — A central orchestrator coordinates agent work. Microsoft Agent Framework is the confirmed framework for the planned agent implementation phase. Versioned input/output contracts, agent selection, tool grants, handoff formats, durable state and scheduler authority remain unrecorded. Do not treat the proposed contract details as approved.
+**Final decision** — Approved Option B on 2026-12-21: version agent contracts and use durable central orchestration. The orchestrator owns agent selection, authorization checkpoints, dependency scheduling and persisted run outcomes. Microsoft Agent Framework remains the owner-confirmed framework for the planned agent implementation phase. Detailed contract schemas, handoff payloads, version compatibility, persistence technology and agent/tool catalogue remain open.
 
-**Approval status** — Owner approved ARCH-05 and the central-orchestration direction; Microsoft Agent Framework is separately owner-confirmed for its planned phase. Approval does not extend to the proposed detailed agent contract or runtime semantics.
+**Approval status** — Option B approved by the project owner on 2026-12-21. Detailed contract and runtime implementation choices remain open.
 
 ### ARCH-06 — Workflow execution, retry and recovery semantics
 
-**Current status** — Owner-approved coordination requirement; execution and recovery semantics remain open.
+**Current status** — Option B approved by the project owner on 2026-12-21; bounded operational parameters and implementation remain open.
 
 **Problem statement** — Authoring format and approval policy do not settle durable scheduling or side-effect recovery.
 
-**Proposed recommendation** — Persist dependency and attempt state, dispatch ready steps only, bound retries and use idempotency or reconciliation for side effects. Pause for action-bound approval and recheck on resume.
+**Proposed recommendation** — Approved Option B: dependency-aware scheduling, bounded retries, idempotency and reconciliation. Never blindly retry uncertain external side effects. Protected actions require human approval and fresh authorization when resumed.
 
 **Alternatives** — In-memory execution is simpler but loses recovery state. Unbounded retries improve apparent progress but risk duplicate effects and cost.
 
@@ -583,9 +593,9 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 **Acceptance criteria** — A dependent step cannot start before its required predecessor succeeds. After a worker restart, a completed side effect is not repeated. An expired approval blocks resumption and each retry is recorded against its prior attempt.
 
-**Final decision** — Central coordination must cover dependencies, handoffs, retries and human approvals. Specific dependency scheduling, retry limits, idempotency, cancellation, recovery, checkpoint/resume and side-effect reconciliation semantics are not recorded. The recommendation is not presumed approved beyond the stated requirement.
+**Final decision** — Approved Option B on 2026-12-21: schedule workflow steps according to dependencies; use bounded retries, idempotency and reconciliation; do not blindly retry external side effects whose outcome is uncertain; and require human approval plus fresh authorization before resuming protected actions. Exact retry limits, checkpoint format, cancellation semantics and reconciliation mechanisms remain open.
 
-**Approval status** — Owner approved ARCH-06 and the stated coordination requirement. Detailed execution/recovery semantics remain open for clarification.
+**Approval status** — Option B approved by the project owner on 2026-12-21. Operational parameters and implementation evidence remain outstanding.
 
 ### ARCH-07 — AI model provider and demo strategy
 
@@ -619,7 +629,7 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 ### ARCH-08 — Development, testing and deployment authority
 
-**Current status** — Proposed for review.
+**Current status** — Option B approved by the project owner on 2026-12-21; target-specific integration authority and implementation remain open.
 
 **Problem statement** — The original plan releases vGPT itself. Customer project delivery authority and lifecycle scope remain unresolved.
 
@@ -643,9 +653,9 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 
 **Acceptance criteria** — Read and Suggest produce zero repository writes. An authorized sandbox check records the source revision and result. A production action without the required target-bound approval is denied.
 
-**Final decision** — Not recorded.
+**Final decision** — Approved Option B on 2026-12-21: permit scoped repository and development/test sandbox execution; customer-controlled production release remains the default. Production actions require explicit integration authority and target-bound human approval. The approved boundary does not select a CI/CD provider, production integration, repository-write policy details, or release workflow.
 
-**Approval status** — Pending review. No approval recorded.
+**Approval status** — Option B approved by the project owner on 2026-12-21. Detailed permissions, target integrations, release evidence and implementation remain open.
 
 ### ARCH-09 — Data architecture and integrity boundaries
 
@@ -683,24 +693,36 @@ The Architecture Decision Register preserves its original 20 decisions and adds 
 - Q-07 covers release scope, Q-08 upload policy, Q-09 authoring, Q-10 MCP inventory, Q-11 approval policy, Q-12 retention/audit, Q-13 infrastructure targets, Q-14 service objectives and Q-15 sign-off. ARCH-03 covers environment lifecycle, ARCH-05 agent contracts, ARCH-06 execution semantics, ARCH-07 model strategy, ARCH-08 delivery authority and ARCH-09 data integrity.
 - Q-02 and Q-06 remain in Step 4 for frontend version and branding decisions. They are dependencies of implementation planning, with no duplicate architecture decisions here. Q-01 and Q-05 record narrow greenfield findings and do not approve contracts.
 - The specification’s draft/pending sign-off conflicts with the execution plan’s final-baseline label. Draft project creation is described, while wizard save/resume is conditional. Clarify these separately.
-- The specification supports gated Apply and a bug-fix journey. The expanded customer lifecycle and Layer C provisioning need scope decisions. Plan §8.4 describes releasing vGPT itself.
+- The specification supports gated Apply and a bug-fix journey. ARCH-03 and ARCH-08 now distinguish customer-owned infrastructure and production release from vGPT-owned project profile/run-workspace state and scoped repository/development-test execution. Q-07 still governs broader customer lifecycle scope; plan §8.4 describes releasing vGPT itself.
 - Platform cloud hosting, customer deployment targets and AI model endpoints are distinct decisions. Azure access, model availability, quotas, cost and terms have not been verified. No paid model access is assumed.
 - The 43-table proposal and frontend routes remain unapproved. No runtime, API or isolation evidence is established by these documents. Named reviewers, permission matrix, support matrix, targets and cost limits remain missing.
 
 ## 5. Final validation summary
 
-- Confirmed the original 20 decisions (11 Q and 9 ARCH) plus linked AUTH-01, for 21 unique decision headings. Q-03 remains unchanged. AUTH-01 records only the owner-approved Production Entra External ID direction and its explicit boundaries; tenant/app settings and capabilities remain unverified. Q-04 role/boundary outcomes are recorded from owner instructions. ARCH-01/02/04/05/06 and the Q-11 human-approval principle record only supported outcome scope; Q-04's configurable grant values and ARCH-03/Q-09/Q-10 outcomes remain open.
+- Confirmed the original 20 decisions (11 Q and 9 ARCH) plus linked AUTH-01, for 21 unique decision headings. Q-03 remains unchanged. AUTH-01 records the owner-approved Production Entra External ID direction; tenant/app settings and capabilities remain unverified. Q-04 role/boundary outcomes are recorded; configurable grant values remain open. Owner approvals dated 2026-12-21 are recorded for ARCH-02, ARCH-03, ARCH-04, ARCH-05, ARCH-06, ARCH-08 and the Q-13 configurable-support principle. Q-09 authoring format, Q-11 protected-action details, Q-13 initial support matrix, and Q-07/Q-14/Q-15 linked scope/target/ownership details remain open.
 - Checked the 14 fields in the required order for each decision. Corrected field shifts in Q-07, Q-09 and ARCH-04 through ARCH-09, including database/UI impacts, dependencies and reviewer roles.
 - Replaced missing acceptance criteria with proposed observable checks. The criteria are future validation evidence and have not been executed.
 - Cross-checked scope against the Step 4 register, enterprise baseline §§3–16, product-wide gap analysis and architecture review closure §§3–9. Q-09 covers authoring, Q-11 covers approval policy and ARCH-06 covers execution/recovery. Q-13 covers infrastructure targets while ARCH-07 covers model access.
 - Dependencies identify related review decisions and do not prescribe a strict approval order. Q-15 remains open for named ownership. Q-02 and Q-06 remain outside this register’s unchanged scope.
 - Company equals tenant. Azure remains a candidate, AWS and Kubernetes support remain unapproved, and no paid model access is assumed. No deployment authority is inferred.
-- The other entries remain as recorded: Q-07, Q-08, Q-13 and Q-14 are Needs User Decision; Q-15 is Open; ARCH-07 through ARCH-09 are Proposed for review. Q-12 policy baseline is approved, subject to legal/contractual validation and implementation details. These decisions do not close their unresolved subdecisions or the Phase 0 exit gate.
+- Other entries retain their prior status except Q-13, whose configurable-support principle is now approved while its matrix remains open: Q-07, Q-08 and Q-14 remain Needs User Decision; Q-15 remains Open; ARCH-07 and ARCH-09 remain Proposed for review. Q-12 policy baseline is approved subject to legal/contractual validation and implementation details. These decisions do not close their unresolved subdecisions or the Phase 0 exit gate.
 
 ## 6. Stop point
 
-The owner-approved outcomes and unresolved details are recorded above. Q-03 is approved as specified and unchanged; AUTH-01 separately approves Production Entra External ID. Verify External ID tenant/app capabilities, flows, claims, subscription/licensing and cost before implementation/deployment. Q-04's five roles and mandatory authorization boundaries are approved; configurable grant values remain for owner review. Owner clarification remains required for ARCH-03, Q-09 and Q-10 before dependent design or implementation. No application code, database schema/DDL, migration, dependency, database instance or cloud resource was changed or created for AUTH-01.
+The owner-approved outcomes and unresolved details are recorded above. Q-03 remains unchanged; AUTH-01 separately approves Production Entra External ID. Verify its tenant/app capabilities, flows, claims, subscription/licensing and cost before implementation/deployment. Q-04's five roles and mandatory authorization boundaries are approved; configurable grant values remain open. ARCH-03 is approved as Option B; implementation evidence remains open. Step 5 cannot close until Q-09 authoring semantics, Q-11 protected-action details, the Q-13 initial provider/runtime matrix, Q-07 scope and Q-15 reviewer/sign-off evidence are resolved or explicitly deferred with owner-approved conditions. No application code, database schema/DDL, migration, dependency, database instance or cloud resource is changed or created by recording these approvals.
 
 
 
 
+
+### Q-04 implementation update — 2026-12-22
+
+The owner-directed implementation has started. The backend model now defines a versioned permission catalog and a current-state, no-cache, default-deny evaluator. Authenticated API/BFF read views expose catalog definitions and the signed-in user's effective permissions. Tenant and project listing now also requires the corresponding scoped read permission. No role-permission grant rows, role assignments, memberships, or tenant/project records are created by this work. The five role IDs and existing records remain unchanged. Q-04's architecture safeguards remain approved, but the precise role-cell decisions, first Company Admin bootstrap procedure, Q-11 protected-action approvals, and Q-15 reviewer identities remain unresolved. See `outputs/q-04-rbac-master-implementation-report.md` for the live preflight and verification status.
+
+### Q-04 implementation evidence update — 2026-12-22
+
+The local Development database was subsequently reached from the normal Windows execution context after the earlier sandbox loopback denial. Migration `20261221213405_AddQ04PermissionDefinitionsAndGrantScoping` has been applied and verified in `vgpt_dev`; 28 permission definitions exist. No permission grants, role assignments or memberships were created. The exact five-role permission-cell matrix, first Company Admin bootstrap and Q-11 protected-action approval remain unresolved. Full details and actual build/test results are in the Q-04 implementation report and live database verification follow-up.
+
+## Q-04 continuation — isolated approval verification
+
+Q-11 remains pending. Execution requires both existing configuration gates. Confirm the protected actions, exact reviewer authority, one-hour lifetime, two independent platform reviewers and one scoped reviewer before activation. First Company Admin requires independent tenant-bound bootstrap authority, active membership and trusted target verification. Only the integration fixture provides IBootstrapEvidence. No production provider or real approval was established. Active project ownership is checked against the tenant. Generic resource access remains denied without authoritative ownership. Steps 33, 34, 44, 151 and 152 remain Blocked.

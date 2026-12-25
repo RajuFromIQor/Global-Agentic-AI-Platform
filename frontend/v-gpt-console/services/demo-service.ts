@@ -2,6 +2,9 @@ import { createSeed } from "../mock/seed";
 import type { DemoState, Project, Resource, ResourceKind, Status } from "../types/domain";
 const KEY = "vgpt-demo-v1";
 export const makeId = () => globalThis.crypto.randomUUID();
+export function shouldPersistDemoSnapshot(authStatus: "loading" | "anonymous" | "authenticated", ready: boolean, snapshotHydrated: boolean): boolean {
+  return authStatus === "anonymous" && ready && snapshotHydrated;
+}
 export function readDemo(): DemoState {
   if (typeof window === "undefined") return createSeed();
   try {

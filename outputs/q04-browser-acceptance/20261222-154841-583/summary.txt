@@ -1,0 +1,36 @@
+Q-04 acceptance remains Blocked. Exit 2. Test target vgpt_q04_test_1a377f93.
+Tabs indicate navigation only. Inspect screenshots and verify search, details, filtering, accessibility, status and scope manually. No privileged writes attempted.
+HTTPS - Blocked - Windows certificate chain failed PartialChain,RevocationStatusUnknown,OfflineRevocation
+Database - Not Run
+Accounts - Not Run
+API - Not Run
+Frontend - Not Run
+Edge - Not Run
+Privileged decisions - Not Run
+Privilege changes - Not Run
+Isolation and replay - Not Run
+Visual review - Not Run
+Requester Login - Not Run
+Requester Cookie - Not Run
+Requester Refresh - Not Run
+Requester User management - Not Run
+Requester Role catalogue - Not Run
+Requester Company access - Not Run
+Requester Project access - Not Run
+Requester Permission matrix - Not Run
+Requester Inbox - Not Run
+Requester Details - Not Run
+Requester CSRF - Not Run
+Requester Logout - Not Run
+Reviewer Login - Not Run
+Reviewer Cookie - Not Run
+Reviewer Refresh - Not Run
+Reviewer User management - Not Run
+Reviewer Role catalogue - Not Run
+Reviewer Company access - Not Run
+Reviewer Project access - Not Run
+Reviewer Permission matrix - Not Run
+Reviewer Inbox - Not Run
+Reviewer Details - Not Run
+Reviewer CSRF - Not Run
+Reviewer Logout - Not Run
