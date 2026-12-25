@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createSeed } from "../mock/seed";
-import { addAudit, filterRows, scopedResources, upsertResource } from "../services/demo-service";
+import { addAudit, filterRows, scopedResources, shouldPersistDemoSnapshot, upsertResource } from "../services/demo-service";
 import { globalNav, projectGroups, projectUrl, findProjectItem } from "../config/navigation";
 
 describe("demo data boundaries", () => {
+  it("does not persist until the anonymous snapshot has replaced authenticated workspace data", () => {
+    expect(shouldPersistDemoSnapshot("anonymous", true, false)).toBe(false);
+    expect(shouldPersistDemoSnapshot("anonymous", true, true)).toBe(true);
+    expect(shouldPersistDemoSnapshot("authenticated", true, true)).toBe(false);
+  });
   it("has four companies with correctly scoped projects and resources", () => {
     const data = createSeed();
     expect(data.companies).toHaveLength(4);

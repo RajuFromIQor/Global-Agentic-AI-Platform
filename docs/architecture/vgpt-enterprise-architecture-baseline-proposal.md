@@ -2,7 +2,7 @@
 
 ## 1. Status and scope
 
-**Proposal for review. No architecture decision is approved by this document.** The requested principles are the basis for this proposal. The detailed component boundaries, precedence rules, execution contracts and deployment mappings below require review. This document does not revise the UI specification, frontend designs or 43-table database proposal.
+**Proposal document; the proposal itself does not approve architecture.** Owner-approved decisions dated 2026-12-21 are recorded in the Architecture Decision Register and summarized in §2. They supersede proposal wording where explicitly identified. Remaining details and acceptance evidence stay open. This document does not revise the UI specification, frontend designs or 43-table database proposal.
 
 vGPT – Global Agentic AI Platform enables individuals and organizations to create, configure, orchestrate and manage intelligent AI agents for workflows across business, technology and everyday operations. Its tagline is “One Platform. Infinite Possibilities. Intelligent Agents.” Software development is one use case. This proposal examines the project-scoped execution and software-delivery use case within that vision.
 
@@ -25,6 +25,18 @@ The proposal covers the platform control plane, project execution plane (Layer C
 | Current user requirements | Company equals tenant, independent project environments and explicit company-default/project-override precedence are required for this proposal. Broader lifecycle and reuse details are proposed for review. |
 
 Paths are relative to vGPT/ unless identified as parent workspace material. This is a static review of documents and scaffold, with no running environment, tested API or database behavior. Source screen requirements remain authoritative for existing UI scope. Any additions to screen scope need separate approval.
+
+### Owner-approved architecture outcomes recorded 2026-12-21
+
+| Decision | Approved outcome | Still open |
+|---|---|---|
+| ARCH-02 Option B | Per-run isolated workspace on shared worker infrastructure; project/run isolation, short-lived workload identity, filesystem/network/resource/artifact restrictions, access rechecks, and cleanup-failure quarantine. | Worker/provider choice, concrete policies and implementation/security-test evidence. |
+| ARCH-03 Option B | Split lifecycle authority between customer-owned infrastructure and vGPT-owned project profile/run workspaces, with scoped provisioning, authorized activation, controlled suspension/resumption, constrained retirement, quarantine, audit and reconciled retries. | Concrete state/API contracts and implementation evidence; no infrastructure is authorized by this document. |
+| ARCH-04 Option C | Platform safety constraints → company policy and locked values → company defaults → permitted project overrides; pin effective configuration version to each run. | Field-level lock/override catalogue and default propagation details. |
+| ARCH-05 Option B | Versioned agent contracts and durable central orchestration; orchestrator owns agent selection, authorization checkpoints, dependency scheduling and persisted run outcomes. | Contract schemas, version compatibility and implementation details. |
+| ARCH-06 Option B | Dependency-aware scheduling, bounded retries, idempotency/reconciliation; no blind retry of uncertain side effects; protected actions require human approval and fresh authorization on resume. | Retry bounds, checkpoint/cancellation protocol and reconciliation mechanics. |
+| ARCH-08 Option B | Scoped repository and development/test sandbox execution; customer-controlled production release by default; production actions need explicit integration authority and target-bound human approval. | Specific integrations, permission matrix and release workflow. |
+| Q-13 principle | Provider/runtime support is configurable; do not prematurely commit to multiple runtime providers. Azure remains a candidate; AWS and Kubernetes remain unapproved pending review. | Initial support matrix, platform host, targets, costs and operations evidence. |
 
 ## 3. Enterprise overview and logical components
 
@@ -95,7 +107,7 @@ These are logical responsibilities. Process boundaries, service count and transp
 | Integration | Resolve only granted repositories, tools and secret references for that project and action. Recheck at execution time. |
 | Observability | Restrict run logs, events, metrics and audit queries by scope. Redact secrets and sensitive content before export. |
 
-Isolation strength, network topology, shared worker reuse and cleanup require threat-model approval. No current runtime or database enforcement has been demonstrated.
+The owner approved shared worker infrastructure with a per-run isolated workspace and the safeguards above. Exact network allowlists, filesystem/resource/artifact policy, worker identity implementation, cleanup evidence and runtime enforcement still require threat-model review and validation. No current runtime or database enforcement is demonstrated by this proposal.
 
 ## 5. Layer C and project profiles
 
@@ -115,15 +127,14 @@ For example, a tenant could configure one project with React and .NET on an appr
 
 ### Configuration precedence
 
-The following precedence is proposed for approval.
+The owner approved this precedence on 2026-12-21 (ARCH-04 Option C):
 
-1. Platform security constraints and mandatory controls are non-overridable.
-2. Tenant policy sets allowed choices, limits and protected actions. Project settings cannot relax these restrictions.
-3. Tenant defaults provide values where no permitted project override exists.
-4. Authorized project overrides replace only settings explicitly marked overridable, within tenant and platform constraints.
-5. Environment-specific values apply only to fields explicitly permitted at that scope. They cannot change mandatory policy or grant access.
+1. Platform safety constraints are highest priority and cannot be overridden.
+2. Company policy and locked values apply next; project configuration cannot relax them.
+3. Company defaults provide values where no permitted project override exists.
+4. Permitted project overrides apply only within the higher-priority constraints.
 
-Resolve and validate the effective configuration on the server. Reject invalid or conflicting overrides rather than silently weakening policy. Record value provenance and version identifiers without secret values. Pin the effective configuration for a run, while rechecking current authorization and revocation before sensitive actions. Define how default changes affect existing projects and in-flight runs before implementation.
+Resolve and validate the effective configuration on the server. Reject invalid or conflicting overrides rather than silently weakening policy. Record value provenance and version identifiers without secret values. Pin the effective configuration version for a run, while rechecking current authorization and revocation before sensitive actions. The owner has not approved a separate environment-override tier; define any environment-specific values within permitted project overrides or seek a decision before treating them as a new precedence tier. Default propagation remains open.
 
 ### UI impact for review
 
@@ -162,7 +173,24 @@ flowchart LR
 5. Record outputs, artifacts and events with provenance. Retries use bounded attempts and idempotency controls. Distinguish repeatable work from side effects that require reconciliation or new approval.
 6. Support cancellation, timeout and recovery with durable state. Define replay and reconnect behavior for the UI without duplicating work. Record final outcomes and audit links.
 
-Scheduling model, parallelism, failure propagation, retry limits, cancellation and approval supersession remain decisions. The specification describes handoffs and run views. The existing proposal does not yet prove these execution semantics.
+Dependency-aware scheduling, bounded retries, idempotency/reconciliation and protected-action approval with fresh authorization on resume were approved on 2026-12-21 (ARCH-05/ARCH-06). Exact parallelism, numerical retry limits, failure propagation, cancellation/checkpoint format and approval supersession remain to be defined. This proposal does not prove runtime behavior.
+
+### Step 8 - Finalize agent and orchestrator architecture
+
+ARCH-05 and ARCH-06 Option B are approved. The following boundary review describes how to verify those decisions. It does not approve a wire format, state schema, provider or retry budget.
+
+| Boundary | Responsibility and acceptance evidence needed |
+|---|---|
+| Definition and selection | The coordinator selects a compatible pinned contract and effective profile for an authorized work type. A new specialist must satisfy the same input, output, capability and limit checks. Demonstrate rejection of incompatible versions before dispatch. |
+| Handoff and conversation | An agent returns untrusted results to the coordinator. Validate schema, provenance and project access before passing selected outputs to a dependent step. A conversation reference confers no data access. Demonstrate that unrelated history, credentials and other projects cannot enter context or agent-to-agent messages. |
+| Tools and Layer C | A proposed tool call cannot authorize itself. Recheck the assigned capability, target and workload scope before a side effect. Execute only in the isolated run workspace under ARCH-02/03 restrictions. Demonstrate denied unassigned tools, bounded network and artifact access, and quarantine on cleanup failure. |
+| State and evidence | The coordinator owns durable attempts, dependency readiness, pinned inputs, checkpoints and terminal outcomes. A browser login session, transcript, RBAC approval or audit row cannot substitute for this state. Link actor, tenant, project, run, target, decision, outcome and correlation without logging raw context. Test restart and duplicate delivery. |
+| Recovery | Validate dependencies and remaining budget before another attempt. On timeout or cancellation stop new dispatch and reconcile in-flight effects. Unknown external outcomes require reconciliation before retry. Test exhausted budgets, safe cancellation and restart after an uncertain write. |
+| Protected transition | Hold the exact action at a durable checkpoint. Require an eligible human decision and fresh access checks before resumption. Test changed targets, revoked access, expired evidence and replay. Q-04 review records alone do not authorize runtime operations. |
+
+Current evidence is limited to the control plane. AgentBoundaryTests inspects mapped Development route segments, catalog scopes and approval flags, malformed scope rejection and audit filtering. The agent and workflow directories under backend/app contain placeholders. ApprovalWorkflowService handles RBAC. No implemented agent scheduler, conversation store, execution checkpoint or tool sandbox was identified. Absence of direct routes does not prove process isolation.
+
+Revisit the definition and scheduling checks when Q-09 authoring semantics and contract compatibility are specified, protected transitions when Q-11 authority and supersession are settled, and workload limits when Q-13 identifies supported runtimes. Coordinate durable lineage with ARCH-09 review. Runtime examples above are future verification scenarios, not permission to begin runtime development.
 
 ## 8. Project lifecycle architecture
 
@@ -176,7 +204,7 @@ Scheduling model, parallelism, failure propagation, retry limits, cancellation a
 | Release | Prepare build and deployment evidence; request required approvals | Target identity, release decision and result |
 | Maintenance | Coordinate fixes, updates and operational follow-up | Linked issue/change history and new run evidence |
 
-This is a proposed lifecycle coverage model. The original plan’s Phase 5 describes releasing vGPT itself. Whether vGPT executes external project deployments, tracks them, or coordinates them through approved integrations remains open. Release and maintenance workflows, artifact traceability and specialist contracts require approval before being treated as implemented scope. Production actions remain gated.
+This remains a proposed lifecycle coverage model. Under the owner-approved ARCH-03 and ARCH-08 boundaries dated 2026-12-21, customer infrastructure and production release remain customer-controlled by default; vGPT owns project profile state and isolated run workspaces and may execute scoped repository/development-test work. External production actions require explicit integration authority and target-bound human approval. Broader release and maintenance workflows, artifact traceability and specialist contract details remain open. The original plan’s Phase 5 describes releasing vGPT itself, a separate platform lifecycle.
 
 ## 9. Data architecture
 
@@ -236,14 +264,14 @@ Step 4 discusses Azure as a candidate platform direction. Azure Container Apps, 
 | Control plane | ASP.NET Core Web API, C# | Technology direction confirmed by the project owner on 2026-12-18; service and API contracts remain unapproved |
 | Data access | Entity Framework Core | Technology direction confirmed by the project owner on 2026-12-18; version and model mapping remain unapproved |
 | Relational metadata | PostgreSQL | Technology direction confirmed by the project owner on 2026-12-18; version, hosting, extensions and schema remain unapproved |
-| Orchestration | Central coordinator with durable state; Microsoft Agent Framework in the planned agent implementation phase | Framework direction confirmed; agent contracts and execution semantics remain proposed |
+| Orchestration | Versioned agent contracts and durable central orchestration; Microsoft Agent Framework in the planned agent implementation phase | Direction approved 2026-12-21; detailed contract fields and execution implementation remain open |
 | Workflow definitions | Validated Mermaid or structured definitions | Q-09 open |
-| Execution | Isolated project-specific execution environments and scoped dispatch | High-level requirement confirmed; Layer C trust boundary, runtime, worker model, provisioning and transport remain open |
+| Execution | Per-run isolated workspaces on shared worker infrastructure; scoped dispatch and Layer C lifecycle boundaries | ARCH-02/03 approved 2026-12-21; concrete policies, services and implementation remain open |
 | Knowledge | Scoped ingestion and retrieval; PostgreSQL with pgvector candidate | Vector technology and storage open |
 | Model access | Provider/deployment references; optional local Ollama, Azure OpenAI through Azure AI Foundry candidate | No model or cloud endpoint selected |
 | Identity and secrets | Production identity via Microsoft Entra External ID (AUTH-01 linked to Q-03); Development-only environment-variable local credentials; secrets remain external configuration | Identity provider direction approved; External ID tenant/app/flow/claims, licensing and cost unverified; secret provider remains open under Q-13 |
 | Integrations | MCP with explicit bindings and tool allowlists | Q-10 open |
-| Hosting and operations | Azure candidate services listed in §11; containerization and CI/CD subject to review | Q-13/Q-14 open |
+| Hosting and operations | Configurable provider/runtime support; Azure candidate services listed in §11; AWS/Kubernetes unapproved | Q-13 principle approved 2026-12-21; initial matrix, hosting and Q-14 targets remain open |
 | Events | Backend events and SSE for authorized UI updates | Event IDs, replay and reconnect contract open |
 
 Technology names in customer projects are independent of the vGPT platform baseline. No packages, services or cloud resources are selected by this proposal.
@@ -258,24 +286,24 @@ Technology names in customer projects are independent of the vGPT platform basel
 
 ## 14. Architecture decisions and unresolved questions
 
-All entries below are **proposed or open**. Existing Step 4 references remain open unless the register explicitly states otherwise.
+The entries below mix owner-approved principles and unresolved details. The Architecture Decision Register is authoritative for approval status; this proposal does not independently approve decisions.
 
 | Decision | Proposed direction | Approval needed |
 |---|---|---|
 | Company boundary | One company per tenant, multiple projects | Confirm membership, administration and cross-company identity behavior |
-| Control/execution split | Shared control plane with scoped Layer C dispatch | Approve trust boundaries, runtime isolation and network model |
-| Configuration | Mandatory constraints, tenant defaults, permitted project and environment overrides | Approve precedence, locks, versioning, propagation and active-run behavior |
+| Control/execution split | Approved ARCH-02 Option B: shared worker infrastructure with per-run isolated workspaces | Validate concrete isolation policies and runtime controls |
+| Configuration | Approved ARCH-04 Option C precedence with run-pinned effective configuration version | Define field locks, overrides and propagation details |
 | Identity and permissions | Server-enforced resource checks | Q-03/Q-04, identity provider, role/action matrix and workload identities |
-| Agent specialization | Versioned definitions with project bindings | Approve required disciplines, contracts, privileges and release scope |
-| Workflow and recovery | Durable runs, checkpoints and bounded retries | Q-09/Q-14, dependency semantics, idempotency and failure handling |
+| Agent specialization | Approved ARCH-05 Option B: versioned contracts and durable central orchestration | Define contract schemas, version rules and permitted agent/tool catalogue |
+| Workflow and recovery | Approved ARCH-06 Option B: dependency scheduling, bounded retries, idempotency/reconciliation and approval rechecks | Q-09/Q-11 details, retry bounds, cancellation and recovery mechanics |
 | Reuse | Tenant-scoped publication and explicit project bindings | Approve copy/reference, version pinning, revocation and cross-tenant prohibition or exceptions |
 | Governance | Target-bound approval and audit | Q-11/Q-12, approver eligibility, expiry, retention and export |
-| Lifecycle | Coordinate work across delivery stages | Q-07/Q-13, distinguish tracking, execution and production authority |
+| Lifecycle | Approved ARCH-03/ARCH-08 authority split; customer controls infrastructure and production release by default | Q-07 scope and exact integration/release policy |
 | Data | PostgreSQL baseline with scoped records | Approve logical gaps before any separate schema redesign; evaluate database-level controls |
-| Cloud | Provider-independent project targets; Azure candidate for platform | Q-13, targets, region, access, data residency and ownership |
+| Cloud | Approved Q-13 configurable provider/runtime principle; Azure remains a candidate, AWS/Kubernetes unapproved | Initial matrix, targets, region, access, data residency, ownership and cost review |
 | Operations | Scoped metrics and budgets | Q-14/Q-15, capacity, SLA, cost limits and named owners |
 
-Q-08 upload policy, Q-10 initial MCP tools and Q-06 branding also remain relevant to downstream design. Q-02 baseline compatibility and Q-07 release scope must be resolved before implementation. No new approval is recorded here.
+Q-08 upload policy, Q-10 initial MCP tools and Q-06 branding also remain relevant to downstream design. Q-02 baseline compatibility and Q-07 release scope must be resolved before implementation. The owner-approved outcomes summarized in §2 are not expanded by this table.
 
 ## 15. Risks and recommendations
 
@@ -296,4 +324,8 @@ The proposal addresses all 14 requested architecture areas. It preserves the sou
 
 Proposed acceptance evidence for a later authorized validation step includes two tenants with multiple projects, differing stacks within one tenant, denied cross-scope access, constrained overrides, version-pinned runs, approval pause/resume, retry without duplicate effects, scoped MCP use and traceability through a release and maintenance change. These scenarios have not been executed.
 
-Only this proposal document was created for this task. No existing specification, design, SQL, application code or deployment configuration was modified. No SQL was created or executed, no dependencies installed and no cloud resources provisioned. Awaiting review and approval before database redesign or application development.
+The owner-approved architecture outcomes summarized in §2 have been reconciled with this proposal. The Step 5 decision proposal referenced in earlier reports is not present in this repository's outputs directory. Step 5 remains Pending Verification because linked decisions and acceptance evidence remain open. No application code, database schema, SQL, migrations, dependencies or cloud resources were changed or created by this documentation reconciliation.
+
+## Q-04 continuation — isolated approval verification
+
+Q-11 remains pending. Execution requires both existing configuration gates. Confirm the protected actions, exact reviewer authority, one-hour lifetime, two independent platform reviewers and one scoped reviewer before activation. First Company Admin requires independent tenant-bound bootstrap authority, active membership and trusted target verification. Only the integration fixture provides IBootstrapEvidence. No production provider or real approval was established. Active project ownership is checked against the tenant. Generic resource access remains denied without authoritative ownership. Steps 33, 34, 44, 151 and 152 remain Blocked.

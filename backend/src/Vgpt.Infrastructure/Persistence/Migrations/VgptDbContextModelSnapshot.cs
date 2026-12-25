@@ -2,6 +2,7 @@
 using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using Vgpt.Infrastructure;
@@ -13,6 +14,7 @@ namespace Vgpt.Infrastructure.Persistence.Migrations
     [DbContext(typeof(VgptDbContext))]
     partial class VgptDbContextModelSnapshot : ModelSnapshot
     {
+        /// <inheritdoc />
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
@@ -21,6 +23,200 @@ namespace Vgpt.Infrastructure.Persistence.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("Vgpt.Domain.ApprovalRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActionKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("action_key");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("decision_reason");
+
+                    b.Property<int?>("DefinitionVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("definition_version");
+
+                    b.Property<string>("Effect")
+                        .HasColumnType("text")
+                        .HasColumnName("effect");
+
+                    b.Property<DateTimeOffset?>("ExecutedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("executed_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid?>("GrantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("grant_id");
+
+                    b.Property<string>("PermissionKey")
+                        .HasColumnType("text")
+                        .HasColumnName("permission_key");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("RequestReason")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("request_reason");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<Guid>("RequesterUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requester_user_id");
+
+                    b.Property<Guid?>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<string>("ScopeType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("scope_type");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("pending")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("TargetUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_user_id");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GrantId");
+
+                    b.HasIndex("RoleId");
+
+                    b.HasIndex("TargetUserId");
+
+                    b.HasIndex("TenantId", "ProjectId");
+
+                    b.HasIndex("Status", "ScopeType", "TenantId", "ProjectId", "ExpiresAt")
+                        .HasDatabaseName("approval_requests_scope_status_idx");
+
+                    b.HasIndex("RequesterUserId", "ActionKey", "ScopeType", "TenantId", "ProjectId", "RoleId", "TargetUserId", "PermissionKey")
+                        .IsUnique()
+                        .HasDatabaseName("approval_requests_pending_uq")
+                        .HasFilter("status='pending'");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("RequesterUserId", "ActionKey", "ScopeType", "TenantId", "ProjectId", "RoleId", "TargetUserId", "PermissionKey"), false);
+
+                    b.ToTable("approval_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("approval_requests_expiry_ck", "expires_at > requested_at");
+
+                            t.HasCheckConstraint("approval_requests_scope_ck", "(scope_type='platform' AND tenant_id IS NULL AND project_id IS NULL) OR (scope_type='tenant' AND tenant_id IS NOT NULL AND project_id IS NULL) OR (scope_type='project' AND tenant_id IS NOT NULL AND project_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("approval_requests_status_ck", "status IN ('pending','approved','rejected','expired','cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("Vgpt.Domain.ApprovalReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_request_id");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<DateTimeOffset>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("decision");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("ReviewerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewer_user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReviewerUserId");
+
+                    b.HasIndex("ApprovalRequestId", "ReviewerUserId")
+                        .IsUnique()
+                        .HasDatabaseName("approval_reviews_request_reviewer_uq");
+
+                    b.ToTable("approval_reviews", null, t =>
+                        {
+                            t.HasCheckConstraint("approval_reviews_decision_ck", "decision IN ('approved','rejected') AND (decision<>'rejected' OR length(trim(coalesce(reason,'')))>0)");
+                        });
+                });
+
+            modelBuilder.Entity("Vgpt.Domain.ApprovalReviewerAssignment", b =>
+                {
+                    b.Property<Guid>("ApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_request_id");
+
+                    b.Property<Guid>("ReviewerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewer_user_id");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.HasKey("ApprovalRequestId", "ReviewerUserId");
+
+                    b.HasIndex("ReviewerUserId", "ApprovalRequestId")
+                        .HasDatabaseName("approval_reviewer_assignments_inbox_idx");
+
+                    b.ToTable("approval_reviewer_assignments", (string)null);
+                });
 
             modelBuilder.Entity("Vgpt.Domain.AuditEvent", b =>
                 {
@@ -164,6 +360,373 @@ namespace Vgpt.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("development_user_credentials_normalized_ck", "length(username_normalized) > 0 AND length(email_normalized) > 0");
 
                             t.HasCheckConstraint("development_user_credentials_username_ck", "length(trim(username)) > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Vgpt.Domain.PermissionDefinition", b =>
+                {
+                    b.Property<string>("PermissionKey")
+                        .HasColumnType("text")
+                        .HasColumnName("permission_key");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("action");
+
+                    b.PrimitiveCollection<string[]>("CompatibleScopes")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("compatible_scopes");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_enabled");
+
+                    b.Property<bool>("RequiresHumanApproval")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("requires_human_approval");
+
+                    b.Property<string>("ResourceType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("resource_type");
+
+                    b.HasKey("PermissionKey", "Version");
+
+                    b.HasIndex("IsEnabled", "PermissionKey")
+                        .HasDatabaseName("permission_definitions_enabled_idx");
+
+                    b.ToTable("permission_definitions", null, t =>
+                        {
+                            t.HasCheckConstraint("permission_definitions_key_ck", "permission_key <> ''");
+
+                            t.HasCheckConstraint("permission_definitions_scopes_ck", "cardinality(compatible_scopes) > 0");
+
+                            t.HasCheckConstraint("permission_definitions_version_ck", "version > 0");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            PermissionKey = "platform.settings.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "platform" },
+                            Description = "Read platform settings.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "platform.settings"
+                        },
+                        new
+                        {
+                            PermissionKey = "platform.settings.update",
+                            Version = 1,
+                            Action = "update",
+                            CompatibleScopes = new[] { "platform" },
+                            Description = "Update platform settings.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "platform.settings"
+                        },
+                        new
+                        {
+                            PermissionKey = "platform.tenants.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "platform" },
+                            Description = "Read limited tenant directory metadata.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "platform.tenants"
+                        },
+                        new
+                        {
+                            PermissionKey = "platform.tenants.create",
+                            Version = 1,
+                            Action = "create",
+                            CompatibleScopes = new[] { "platform" },
+                            Description = "Create a tenant security boundary.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "platform.tenants"
+                        },
+                        new
+                        {
+                            PermissionKey = "platform.audit.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "platform" },
+                            Description = "Read the platform audit stream.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "platform.audit"
+                        },
+                        new
+                        {
+                            PermissionKey = "company.profile.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "tenant" },
+                            Description = "Read the exact company profile.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "company.profile"
+                        },
+                        new
+                        {
+                            PermissionKey = "company.profile.update",
+                            Version = 1,
+                            Action = "update",
+                            CompatibleScopes = new[] { "tenant" },
+                            Description = "Update the exact company profile.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "company.profile"
+                        },
+                        new
+                        {
+                            PermissionKey = "company.members.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "tenant" },
+                            Description = "Read memberships in the exact company.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "company.members"
+                        },
+                        new
+                        {
+                            PermissionKey = "company.members.manage",
+                            Version = 1,
+                            Action = "manage",
+                            CompatibleScopes = new[] { "tenant" },
+                            Description = "Manage memberships in the exact company.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "company.members"
+                        },
+                        new
+                        {
+                            PermissionKey = "company.projects.create",
+                            Version = 1,
+                            Action = "create",
+                            CompatibleScopes = new[] { "tenant" },
+                            Description = "Create a project in the exact company.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "company.projects"
+                        },
+                        new
+                        {
+                            PermissionKey = "company.audit.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "tenant" },
+                            Description = "Read the exact tenant audit stream.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "company.audit"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.metadata.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "project" },
+                            Description = "Read metadata for the exact project.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "project.metadata"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.metadata.update",
+                            Version = 1,
+                            Action = "update",
+                            CompatibleScopes = new[] { "project" },
+                            Description = "Update metadata for the exact project.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "project.metadata"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.members.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "project" },
+                            Description = "Read memberships in the exact project.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "project.members"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.members.manage",
+                            Version = 1,
+                            Action = "manage",
+                            CompatibleScopes = new[] { "project" },
+                            Description = "Manage memberships in the exact project.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "project.members"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.resources.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "project", "resource" },
+                            Description = "Read project resources after ownership validation.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "project.resources"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.resources.create",
+                            Version = 1,
+                            Action = "create",
+                            CompatibleScopes = new[] { "project" },
+                            Description = "Create an authorized project resource.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "project.resources"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.resources.update",
+                            Version = 1,
+                            Action = "update",
+                            CompatibleScopes = new[] { "project", "resource" },
+                            Description = "Update an owned project resource.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "project.resources"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.resources.delete",
+                            Version = 1,
+                            Action = "delete",
+                            CompatibleScopes = new[] { "resource" },
+                            Description = "Delete an owned project resource.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "project.resources"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.runs.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "project", "resource" },
+                            Description = "Read authorized project run metadata.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "project.runs"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.runs.execute",
+                            Version = 1,
+                            Action = "execute",
+                            CompatibleScopes = new[] { "project" },
+                            Description = "Execute a project run.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "project.runs"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.runs.cancel",
+                            Version = 1,
+                            Action = "cancel",
+                            CompatibleScopes = new[] { "resource" },
+                            Description = "Cancel an exact project run.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "project.runs"
+                        },
+                        new
+                        {
+                            PermissionKey = "project.audit.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "project" },
+                            Description = "Read the exact project audit stream.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "project.audit"
+                        },
+                        new
+                        {
+                            PermissionKey = "rbac.role.assign",
+                            Version = 1,
+                            Action = "assign",
+                            CompatibleScopes = new[] { "platform", "tenant", "project" },
+                            Description = "Assign or revoke a role at one exact scope.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "rbac.role"
+                        },
+                        new
+                        {
+                            PermissionKey = "rbac.permission.grant",
+                            Version = 1,
+                            Action = "grant",
+                            CompatibleScopes = new[] { "platform", "tenant", "project", "resource" },
+                            Description = "Grant or revoke a permission at one exact scope.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "rbac.permission"
+                        },
+                        new
+                        {
+                            PermissionKey = "rbac.catalog.read",
+                            Version = 1,
+                            Action = "read",
+                            CompatibleScopes = new[] { "platform", "tenant", "project" },
+                            Description = "Read permission definitions available at the requested scope.",
+                            IsEnabled = true,
+                            RequiresHumanApproval = false,
+                            ResourceType = "rbac.catalog"
+                        },
+                        new
+                        {
+                            PermissionKey = "rbac.role.lifecycle",
+                            Version = 1,
+                            Action = "lifecycle",
+                            CompatibleScopes = new[] { "tenant", "project" },
+                            Description = "Manage custom role lifecycle; disabled while custom roles are deferred.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "rbac.role"
+                        },
+                        new
+                        {
+                            PermissionKey = "access.bootstrap.company_admin",
+                            Version = 1,
+                            Action = "company_admin",
+                            CompatibleScopes = new[] { "tenant" },
+                            Description = "Run a separately verified tenant-specific first administrator process.",
+                            IsEnabled = false,
+                            RequiresHumanApproval = true,
+                            ResourceType = "access.bootstrap"
                         });
                 });
 
@@ -534,6 +1097,19 @@ namespace Vgpt.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("DefinitionVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("definition_version");
+
+                    b.Property<string>("Effect")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("allow")
+                        .HasColumnName("effect");
+
                     b.Property<DateTimeOffset>("GrantedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -573,6 +1149,11 @@ namespace Vgpt.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("role_id");
 
+                    b.Property<string>("RoleScope")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("role_scope");
+
                     b.Property<string>("ScopeType")
                         .IsRequired()
                         .HasColumnType("text")
@@ -588,13 +1169,24 @@ namespace Vgpt.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RevokedByUserId");
 
+                    b.HasIndex("PermissionKey", "DefinitionVersion");
+
                     b.HasIndex("TenantId", "ProjectId");
 
                     b.HasIndex("RoleId", "ScopeType", "TenantId", "ProjectId")
                         .HasDatabaseName("role_permission_grants_scope_idx");
 
+                    b.HasIndex("RoleId", "RoleScope", "PermissionKey", "DefinitionVersion", "ScopeType", "TenantId", "ProjectId", "ResourceType", "ResourceId")
+                        .IsUnique()
+                        .HasDatabaseName("role_permission_grants_active_uq")
+                        .HasFilter("revoked_at IS NULL");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("RoleId", "RoleScope", "PermissionKey", "DefinitionVersion", "ScopeType", "TenantId", "ProjectId", "ResourceType", "ResourceId"), false);
+
                     b.ToTable("role_permission_grants", null, t =>
                         {
+                            t.HasCheckConstraint("role_permission_grants_effect_ck", "effect IN ('allow','deny')");
+
                             t.HasCheckConstraint("role_permission_grants_key_ck", "permission_key <> ''");
 
                             t.HasCheckConstraint("role_permission_grants_revocation_ck", "(revoked_at IS NULL) = (revoked_by_user_id IS NULL)");
@@ -787,6 +1379,71 @@ namespace Vgpt.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Vgpt.Domain.ApprovalRequest", b =>
+                {
+                    b.HasOne("Vgpt.Domain.RolePermissionGrant", null)
+                        .WithMany()
+                        .HasForeignKey("GrantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vgpt.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vgpt.Domain.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vgpt.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("TargetUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vgpt.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vgpt.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ProjectId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Vgpt.Domain.ApprovalReview", b =>
+                {
+                    b.HasOne("Vgpt.Domain.ApprovalRequest", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vgpt.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vgpt.Domain.ApprovalReviewerAssignment", b =>
+                {
+                    b.HasOne("Vgpt.Domain.ApprovalRequest", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vgpt.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Vgpt.Domain.AuditEvent", b =>
                 {
                     b.HasOne("Vgpt.Domain.User", null)
@@ -915,16 +1572,23 @@ namespace Vgpt.Infrastructure.Persistence.Migrations
                         .HasForeignKey("RevokedByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("Vgpt.Domain.Role", null)
-                        .WithMany()
-                        .HasForeignKey("RoleId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Vgpt.Domain.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vgpt.Domain.PermissionDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionKey", "DefinitionVersion")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vgpt.Domain.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId", "RoleScope")
+                        .HasPrincipalKey("Id", "Scope")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("Vgpt.Domain.Project", null)
                         .WithMany()
@@ -973,6 +1637,3 @@ namespace Vgpt.Infrastructure.Persistence.Migrations
         }
     }
 }
-
-
-

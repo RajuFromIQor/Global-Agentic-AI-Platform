@@ -65,7 +65,7 @@ public static class ExternalIdAuthEndpoints
             return Results.SignOut(new AuthenticationProperties { RedirectUri = "/login?auth=signed-out" }, [cookies, oidc]);
         }).RequireAuthorization("BrowserSession");
 
-        app.MapGet("/bff/api/tenants", async (ClaimsPrincipal principal, VgptDbContext db, CancellationToken ct) =>
+        app.MapGet("/bff/api/tenants", async (ClaimsPrincipal principal, VgptDbContext db, PermissionAuthorizationService authorization, CancellationToken ct) =>
         {
             var user = await ResolveOrProvisionAsync(principal, db, ct);
             if (user is null) return Results.Unauthorized();
@@ -73,10 +73,22 @@ public static class ExternalIdAuthEndpoints
                               join t in db.Tenants.AsNoTracking() on m.TenantId equals t.Id
                               where m.UserId == user.Id && m.Status == "active" && t.Status == "active"
                               select new { t.Id, t.Name, t.Status, MembershipStatus = m.Status }).ToListAsync(ct);
-            return Results.Ok(rows);
+            var permitted = new List<object>();
+            foreach (var row in rows)
+                if ((await authorization.EvaluateAsync(user.Id, "company.profile.read", new PermissionScope("tenant", row.Id), ct)).Allowed) permitted.Add(row);
+            return Results.Ok(permitted);
         }).RequireAuthorization("BrowserSession");
 
-        app.MapGet("/bff/api/projects", async (ClaimsPrincipal principal, VgptDbContext db, CancellationToken ct) =>
+        app.MapGet("/bff/api/tenants/{tenantId:guid}/members", async (Guid tenantId, int? page, int? pageSize, ClaimsPrincipal principal, VgptDbContext db, PermissionAuthorizationService authorization, RoleAccessReadService roles, CancellationToken ct) =>
+        {
+            var user = await ResolveOrProvisionAsync(principal, db, ct);
+            if (user is null) return Results.Unauthorized();
+            var decision = await authorization.EvaluateAsync(user.Id, "company.members.read", new PermissionScope("tenant", tenantId), ct);
+            if (!decision.Allowed) return Results.Problem("Company membership access is denied.", statusCode: StatusCodes.Status403Forbidden);
+            return Results.Ok(await roles.GetCompanyMembersAsync(tenantId, page ?? 1, pageSize ?? 50, ct));
+        }).RequireAuthorization("BrowserSession");
+
+        app.MapGet("/bff/api/projects", async (ClaimsPrincipal principal, VgptDbContext db, PermissionAuthorizationService authorization, CancellationToken ct) =>
         {
             var user = await ResolveOrProvisionAsync(principal, db, ct);
             if (user is null) return Results.Unauthorized();
@@ -85,7 +97,35 @@ public static class ExternalIdAuthEndpoints
                               join tm in db.TenantMemberships.AsNoTracking() on new { m.TenantId, m.UserId } equals new { tm.TenantId, tm.UserId }
                               where m.UserId == user.Id && m.Status == "active" && p.Status == "active" && tm.Status == "active"
                               select new { p.Id, m.TenantId, p.Name, p.Description, p.Status, MembershipStatus = m.Status }).ToListAsync(ct);
-            return Results.Ok(rows);
+            var permitted = new List<object>();
+            foreach (var row in rows)
+                if ((await authorization.EvaluateAsync(user.Id, "project.metadata.read", new PermissionScope("project", row.TenantId, row.Id), ct)).Allowed) permitted.Add(row);
+            return Results.Ok(permitted);
+        }).RequireAuthorization("BrowserSession");
+
+        app.MapGet("/bff/api/tenants/{tenantId:guid}/projects/{projectId:guid}/members", async (Guid tenantId, Guid projectId, int? page, int? pageSize, ClaimsPrincipal principal, VgptDbContext db, PermissionAuthorizationService authorization, RoleAccessReadService roles, CancellationToken ct) =>
+        {
+            var user = await ResolveOrProvisionAsync(principal, db, ct);
+            if (user is null) return Results.Unauthorized();
+            var decision = await authorization.EvaluateAsync(user.Id, "project.members.read", new PermissionScope("project", tenantId, projectId), ct);
+            if (!decision.Allowed) return Results.Problem("Project membership access is denied.", statusCode: StatusCodes.Status403Forbidden);
+            return Results.Ok(await roles.GetProjectMembersAsync(tenantId, projectId, page ?? 1, pageSize ?? 50, ct));
+        }).RequireAuthorization("BrowserSession");
+
+        app.MapGet("/bff/api/roles", async (RoleAccessReadService roles, CancellationToken ct) =>
+            Results.Ok(await roles.GetCatalogueAsync(ct)))
+            .RequireAuthorization("BrowserSession");
+
+        app.MapGet("/bff/api/permission-definitions", async (VgptDbContext db, CancellationToken ct) =>
+            Results.Ok(await db.PermissionDefinitions.AsNoTracking().OrderBy(x => x.PermissionKey).ThenByDescending(x => x.Version)
+                .Select(x => new { permissionKey = x.PermissionKey, version = x.Version, resourceType = x.ResourceType, action = x.Action, compatibleScopes = x.CompatibleScopes, enabled = x.IsEnabled, requiresHumanApproval = x.RequiresHumanApproval, description = x.Description }).ToListAsync(ct)))
+            .RequireAuthorization("BrowserSession");
+
+        app.MapGet("/bff/api/access/me", async (ClaimsPrincipal principal, VgptDbContext db, RoleAccessReadService roles, CancellationToken ct) =>
+        {
+            var user = await ResolveOrProvisionAsync(principal, db, ct);
+            if (user is null) return Results.Unauthorized();
+            return Results.Ok(await roles.GetCurrentUserAccessAsync(user.Id, ct));
         }).RequireAuthorization("BrowserSession");
 
         void MapChallenge(string route, string intent)

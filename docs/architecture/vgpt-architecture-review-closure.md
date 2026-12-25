@@ -6,6 +6,8 @@
 
 **Subsequent linked approval:** On 2026-12-19 the owner approved Microsoft Entra External ID for Production registration/authentication under AUTH-01, linked to and distinct from Q-03. Production password, verification and recovery workflows are delegated to External ID; local environment-variable credentials remain Development-only. No External ID tenant/app settings, user-flow capability, claim configuration, subscription/licensing, price or deployment readiness is verified. The approved 12-table MVP schema remains unchanged.
 
+**Subsequent architecture approvals:** On 2026-12-21 the owner approved ARCH-02 Option B, ARCH-03 Option B, ARCH-04 Option C, ARCH-05 Option B, ARCH-06 Option B, ARCH-08 Option B and the Q-13 configurable provider/runtime support principle. Their exact outcomes and safeguards are recorded in the Architecture Decision Register and reconciled below. This approval does not close remaining implementation, evidence, provider-matrix or linked-decision gaps.
+
 The recommendations below are proposed closure positions. Acceptance criteria describe evidence to obtain in a later authorized validation step. None has been executed or passed in this review.
 
 ## 2. Materials reviewed
@@ -26,9 +28,11 @@ Paths are relative to vGPT/. The source DOCX files were reviewed using the suppl
 
 **Existing proposal** — One company is one tenant with multiple projects. The shared control plane authenticates, authorizes and dispatches work to scoped Layer C workers. The baseline §§3–4, 10 and specification §7 require server-side checks, isolated workspaces, least privilege and scoped retrieval.
 
-**Remaining gap** — The isolation unit, network egress rules, workload identity, workspace reuse and cleanup are not defined. Composite foreign keys do not authorize requests. The DDL contains user references without membership enforcement, role-scope gaps and nullable audit scope that needs review.
+**Owner-approved outcome (ARCH-02 Option B, 2026-12-21)** — Use a per-run isolated workspace on shared worker infrastructure. Enforce project/run isolation, short-lived workload identity, filesystem/network/resource/artifact restrictions, access rechecks, and quarantine after cleanup failure.
 
-**Recommended decision** — Require a separately scoped workspace and short-lived workload authorization for each project run. Permit shared underlying infrastructure only where the threat model and isolation tests demonstrate separation. Validate tenant, project, resource and action at dispatch and at each resource access. Deny missing or mismatched context. Define network destinations, filesystem access, resource limits and cleanup before executing untrusted work.
+**Remaining gap** — Concrete worker identity implementation, network allowlists, resource limits, workspace/artifact policy, threat-model evidence and cleanup validation remain undefined. Composite foreign keys do not authorize requests. The DDL and current implementation do not demonstrate runtime isolation enforcement.
+
+**Decision recorded** — The owner selected the shared-infrastructure/per-run-workspace option. Continue defining tenant, project, resource and action checks at dispatch/access boundaries and validate isolation policies before executing untrusted work; these are implementation and acceptance conditions, not a second choice of isolation model.
 
 **Database impact** — Preserve tenant/project keys and parent consistency. Review actor membership, role scope and unscoped audit references. Determine whether database-level access controls are needed in addition to application checks. No schema revision is approved.
 
@@ -41,15 +45,17 @@ Paths are relative to vGPT/. The source DOCX files were reviewed using the suppl
 - Concurrent runs cannot read each other’s workspaces, credentials, artifacts or retrieval results.
 - Revoked access blocks new resource use during a run. Workspace cleanup and failed cleanup have verifiable outcomes.
 
-**Approval required** — Architecture and Security review of the threat model, isolation unit, shared infrastructure limits and negative tests. Product review of membership visibility. Owners and sign-off remain unassigned.
+**Remaining approval/evidence** — Architecture and Security must review concrete threat controls and negative tests; Product must review membership visibility. Named reviewers and sign-off remain unassigned. Do not reopen the approved per-run/shared-worker choice absent new evidence or owner direction.
 
 ## 4. Project environment provisioning and lifecycle
 
 **Existing proposal** — Specification §§3.3–3.4 and 8.1 separate project creation, profile validation, authorized confirmation and provisioning where applicable. The baseline §5 proposes project profiles, tenant defaults, overrides and versioned effective settings.
 
-**Remaining gap** — The documents do not define which resources are provisioned, who owns them, the difference between worker workspace and deployment target, readiness, failure recovery, updates or retirement. Company default propagation and override locks are unresolved.
+**Owner-approved outcome (ARCH-03 Option B, “Split Environment Lifecycle Authority,” 2026-12-21)** — Customer owns customer infrastructure; vGPT owns project profile state and isolated run workspaces. vGPT provisions only explicitly authorized resources. Activation needs project-owner/authorized-admin approval. Suspension stops new runs and active runs enter controlled cancellation or safe checkpointing. Resumption requires authorization and health checks. vGPT retires only its own workspaces; customer resources/data need explicit target-specific deletion authorization. Failed cleanup quarantines a workspace. Audit records actor, tenant, project, target, action, approval and outcome. Uncertain external side effects are not silently terminated or blindly retried. Provisioning/cleanup retries are idempotent or reconciled. Customer credentials are scoped, temporary where possible and not unnecessarily exposed to agents.
 
-**Recommended decision** — Separate project metadata creation from environment activation. Confirm the effective profile before any external provisioning. Define lifecycle states and transitions for validation, provisioning where required, ready, failed and retirement. Make provisioning idempotent, expose partial failures and reconcile before retrying. Pin an effective configuration version to each run. Platform constraints and tenant policy take precedence over tenant defaults and permitted project/environment overrides. Defaults never grant access.
+**Remaining gap** — Exact lifecycle states/transitions, authorized target contracts, checkpoint/cancellation behavior, health-check definition, reconciliation mechanics and test evidence remain to be defined. Company-default propagation and override locks are governed by ARCH-04 and remain partial details.
+
+**Decision recorded** — The owner approved the split authority and safeguards above. Remaining implementation design should define explicit lifecycle states, safe reconciliation and verification while preserving the approved ownership boundary.
 
 **Database impact** — Assess logical records for environment identity, desired/observed state, ownership, profile versions, effective-value provenance and operation history. The current projects.environment and project_settings.config fields do not establish these contracts. Decide propagation and historical retention before changing any schema.
 
@@ -63,15 +69,17 @@ Paths are relative to vGPT/. The source DOCX files were reviewed using the suppl
 - Failed provisioning shows a safe status and recoverable path. An unauthorized override is rejected.
 - An active run retains its configuration reference after a profile change, while revoked permissions still block sensitive actions.
 
-**Approval required** — Product, Architecture and Security review of ownership, state transitions, provisioning authority, default propagation and retirement. Step 4 Q-07, Q-11, Q-12 and Q-13 remain open.
+**Remaining approval/evidence** — Review state transitions and target-specific provisioning/deletion authorization. Q-07 scope, Q-11 protected-action details, Q-12 implementation/legal review and Q-13 initial support matrix remain open. Do not reopen the approved authority split absent new evidence or owner direction.
 
 ## 5. Agent contracts and central orchestration
 
 **Existing proposal** — Specification §§3.6–3.9, 3.16–3.17 and 8.2 describe intent, role selection, isolated runtime dispatch, handoffs, workflow definitions, run history and durable approvals. Baseline §§6–7 proposes versioned definitions and a central coordinator.
 
-**Remaining gap** — Agent input/output contracts, workflow execution semantics, dependency scheduling, attempt lineage, idempotency and approval-to-action binding are not finalized. Mermaid may describe a graph without defining executable semantics. A step sequence alone does not establish dependencies.
+**Owner-approved outcomes (ARCH-05 and ARCH-06 Option B, 2026-12-21)** — Use versioned agent contracts and durable central orchestration. The orchestrator owns agent selection, authorization checkpoints, dependency scheduling and persisted run outcomes. Use dependency-aware workflow scheduling, bounded retries, idempotency and reconciliation; never blindly retry uncertain external side effects. Protected actions require human approval and fresh authorization when resumed.
 
-**Recommended decision** — Define versioned agent contracts with work types, validated inputs/outputs, permitted tools, timeouts and resource limits. Use one authoritative orchestrator for scheduling, policy checks and durable run state. Validate workflows before publication. Pin workflow, agent and profile versions for each run. Record dependencies, handoffs, attempts and outcomes. Bound retries and reconcile side effects before replay. Pause protected actions at a target-bound checkpoint and revalidate permission and approval on resume.
+**Remaining gap** — Contract schemas, version compatibility, handoff payload, numerical retry bounds, attempt/checkpoint lineage, cancellation and reconciliation mechanics remain open. Mermaid may describe a graph without defining executable semantics. A step sequence alone does not establish dependencies.
+
+**Decision recorded** — The approved architecture requires versioned contracts and a durable central orchestrator with the authority stated above. Define remaining contract fields and recovery mechanics consistently with ARCH-05/06 without selecting unapproved implementations.
 
 **Database impact** — Assess explicit run-to-version bindings, dependency and attempt lineage, action-bound approval evidence and event ordering. Validate selected skill/playbook versions against their parent definitions. Existing run_steps, run_events and approval_requests provide partial coverage.
 
@@ -85,15 +93,17 @@ Paths are relative to vGPT/. The source DOCX files were reviewed using the suppl
 - Rejected, expired, superseded or unauthorized approvals cannot resume protected work.
 - Restart and event reconnection preserve durable state without duplicate dispatch.
 
-**Approval required** — Architecture and Backend/Runtime review of contracts and failure semantics. Product and Security review of protected actions and approvers. Q-09, Q-11 and Q-14 remain open. The project owner has since confirmed Microsoft Agent Framework for the planned agent implementation phase; this does not settle contracts, runtime, orchestration semantics or approval status.
+**Remaining approval/evidence** — Architecture and Backend/Runtime review exact contracts and failure semantics. Product and Security review protected-action inventory and approver rules. Q-09 authoring format and Q-11 protected-action details remain open; Q-14 operational targets remain open. Microsoft Agent Framework remains confirmed for the planned agent implementation phase. Do not reopen the approved orchestration/recovery direction absent new evidence or owner direction.
 
 ## 6. Initial cloud provider and runtime support
 
 **Existing proposal** — The baseline §11 lists Azure candidates for platform hosting and allows different approved customer targets. Step 4 records Azure as a proposed direction. The source plan §8.4 leaves cloud and deployment targets to discovery. Kubernetes is a runtime option and may run on different infrastructure.
 
-**Remaining gap** — No provider, region, service, runtime, model endpoint or initial support matrix is approved. Platform hosting and customer project targets have different trust, network and operational requirements.
+**Owner-approved Q-13 principle (2026-12-21)** — Provider/runtime support is configurable; do not prematurely commit to multiple runtime providers. Azure remains a candidate. AWS and Kubernetes remain unapproved pending review.
 
-**Recommended decision** — Evaluate Azure as the first hosted platform candidate, conditional on subscription access, region, security, quotas, cost and owner approval. Define a minimal initial project-target matrix separately. Keep provider and runtime references explicit in profiles. Treat AWS and Kubernetes support as unconfirmed until a target-specific integration, isolation and operational review is approved. Do not assume that all examples are supported combinations.
+**Remaining gap** — No initial provider/runtime support matrix, platform host, region, service or customer target is approved. Platform hosting and customer project targets have different trust, network and operational requirements.
+
+**Decision recorded** — Configurable provider/runtime support is approved as a principle only. Preserve Azure as a candidate and AWS/Kubernetes as unapproved. Evaluate any initial matrix separately with target-specific access, isolation, operations and cost evidence.
 
 **Database impact** — Represent provider, runtime, target and environment as distinct logical attributes or references. Store opaque secret references and target ownership. Avoid hard-coding cloud credentials or inferring support from a free-text stack field.
 
@@ -106,15 +116,17 @@ Paths are relative to vGPT/. The source DOCX files were reviewed using the suppl
 - Two projects can retain distinct profiles without sharing target credentials or permissions.
 - Target access and failure checks demonstrate least privilege and safe denial before any deployment is authorized.
 
-**Approval required** — Architecture, Security, Operations and Product review the initial support matrix, cloud ownership, cost envelope and deployment target. Q-10, Q-13 and Q-14 remain open. Q-03's identity direction is approved, with Entra capability/licensing verification still required before deployment. No subscription or cloud resource was verified or provisioned.
+**Remaining approval/evidence** — Architecture, Security, Operations and Product must review the initial matrix, cloud ownership, cost envelope and targets. Q-10 and Q-14 remain open; Q-13's support matrix remains open although its configurable principle is approved. Q-03's identity direction is approved; Entra capability/licensing verification remains a deployment prerequisite. No subscription or cloud resource was verified or provisioned.
 
 ## 7. Development, testing and deployment boundaries
 
 **Existing proposal** — Specification §§1.3–1.4, 3.16–3.17 and 8.2 cover Read, Suggest and policy-controlled Apply, proposed changes and protected actions. Baseline §8 maps requirements through maintenance. Plan §8.4 describes vGPT’s own production release.
 
-**Remaining gap** — The original scope does not establish that vGPT owns customer CI/CD or production deployment. The baseline lifecycle model leaves tracking versus execution, test isolation, release evidence and maintenance ownership open.
+**Owner-approved outcome (ARCH-08 Option B, 2026-12-21)** — Permit scoped repository and development/test sandbox execution. Customer-controlled production release remains the default. Production actions require explicit integration authority and target-bound human approval.
 
-**Recommended decision** — For initial review, limit vGPT to coordinating approved work and recording evidence. Permit repository writes and sandbox checks only within explicit project policy. Treat external build/test/deployment execution as a separately authorized integration boundary. Require target-bound approval for protected operations, especially production. The customer release process retains production authority unless a later scope decision explicitly assigns it to vGPT.
+**Remaining gap** — Exact repository permissions, supported integrations, production target contracts, test isolation implementation, release evidence and maintenance ownership remain open.
+
+**Decision recorded** — The owner approved the scoped repository/development-test and customer-controlled production boundary above. Any external production action remains subject to separate integration authority and target-bound approval.
 
 **Database impact** — Link runs and artifacts to source revisions, test evidence and action/target approvals where required. Decide whether release and maintenance records are needed after scope approval. Existing run_artifacts and repository_sync_jobs do not prove a release lifecycle.
 
@@ -128,7 +140,7 @@ Paths are relative to vGPT/. The source DOCX files were reviewed using the suppl
 - Production deployment cannot be triggered by an agent without the approved external boundary and required human decision.
 - Failed or uncertain external actions are recorded and reconciled before retry.
 
-**Approval required** — Product and Delivery decide initial lifecycle scope. Architecture, Security and QA review external integration boundaries, test evidence and release authority. Q-07, Q-10, Q-11, Q-12 and Q-13 remain open.
+**Remaining approval/evidence** — Product and Delivery must resolve Q-07 lifecycle scope. Architecture, Security and QA review exact external integration boundaries, test evidence and release authority. Q-10 and Q-11 details remain open; Q-12 implementation/legal requirements and Q-13 initial matrix remain open. The approved production authority default is not reopened here.
 
 ## 8. Contradictions and scope differences
 
@@ -138,30 +150,30 @@ Paths are relative to vGPT/. The source DOCX files were reviewed using the suppl
 | Specification §3.3 vs §8.1 and plan §4.3 | Draft save/resume is conditional in the wizard, while the journey describes a draft project and explicit confirmation. A draft record and resumable wizard may differ. | Clarify draft persistence, confirmation and provisioning separately. |
 | Specification §3.9 vs plan §6 and baseline §7 | Mermaid or structured definitions are described, while execution requires precise scheduling semantics. This is an unresolved contract, with no demonstrated contradiction in format. | Decide the initial authoring format and executable representation under Q-09. |
 | Specification §§1.4, 8.2 vs baseline §8 and gap analysis lifecycle section | Bug-fix work and gated Apply are source-supported. The proposed complete customer SDLC extends that scope. Plan §8.4 releases vGPT itself. | Approve customer lifecycle scope separately. Preserve the prohibition on unauthorized production changes. |
-| Specification §7 vs baseline §§4–5 and gap analysis Layer C | Isolation is required, but the stronger profile, inheritance and provisioning detail is proposed and not defined in the original screens. | Review Layer C controls and UI impact without treating them as approved implementation. |
+| Specification §7 vs baseline §§4–5 and gap analysis Layer C | Project-specific isolation is required; the owner later approved ARCH-02 per-run isolation and ARCH-03 split lifecycle authority. Screen-level controls and implementation details remain less specific. | Preserve the approved boundaries; review only control-level UI and implementation details against the source screens. |
 | Gap analysis company-boundary question vs subsequent Layer C request and baseline §4 | The earlier report asks whether tenant and organization differ. The later requirement explicitly makes company equal tenant. A separate organization hierarchy is not established. | Use company = tenant for this review. Any additional hierarchy requires separate approval. |
-| Specification §5 and plan §2 vs baseline §§11–12 and gap analysis cloud discussion | Platform technology is documented, but Azure services, AWS project targets and Kubernetes support are candidates or examples. | Separate baseline technology from target support and obtain Q-13 approval. |
+| Specification §5 and plan §2 vs baseline §§11–12 and gap analysis cloud discussion | Q-13 now approves configurable provider/runtime support without premature multi-provider commitment. Azure remains a candidate; AWS and Kubernetes remain unapproved. | Approve and validate the initial provider/runtime matrix separately; do not treat examples as supported combinations. |
 | Specification §6 and plan §11 vs database/frontend proposals | Routes and UI mappings are illustrative. The 43-table design is unapproved and cannot establish API or runtime behavior. | Review contracts and schema only in separately authorized work. |
-| Baseline §5 and gap analysis Layer C vs database proposal | Stack arrays and settings can hold values, but do not establish validated inheritance, profile versions or environment lifecycle. | Approve logical requirements before any database redesign. |
+| Baseline §5 and gap analysis Layer C vs database proposal | ARCH-04 now approves precedence and per-run effective-version pinning. Stack arrays/settings do not establish complete field locks, propagation or lifecycle state. | Resolve remaining policy details and assess logical database gaps separately; do not modify the proposal or DDL here. |
 
-The differences above include status conflicts, scope extensions and unresolved detail. They do not establish that the source documents require the proposed additions.
+The differences above include status conflicts, scope extensions and unresolved detail. Owner approvals dated 2026-12-21 resolve the specified ARCH-02/03/04/05/06/08 and Q-13 principles; they do not approve every recommendation in this review or establish implementation evidence.
 
 ## 9. Closure checklist
 
 | Decision | Evidence required for review | Proposed reviewers |
 |---|---|---|
-| Tenant and runtime isolation | Threat model, trust boundaries, negative access and cleanup scenarios | Architecture, Security |
-| Environment lifecycle | State transitions, failure/retry rules, ownership and effective configuration precedence | Product, Architecture, Operations |
-| Agent execution | Versioned contracts, dependency/attempt semantics and approval resume scenarios | Architecture, Backend/Runtime, Security |
-| Initial provider and runtime | Supported matrix, access model, region, quotas, costs and exclusions | Architecture, Operations, Security, Product |
-| Delivery scope | Tracking versus execution boundary, protected actions and test/release evidence | Product, Delivery, QA, Security |
+| Tenant and runtime isolation | Validate approved per-run workspaces, workload identity, boundary controls and cleanup quarantine | Architecture, Security |
+| Environment lifecycle | Validate split ownership, target authorization, lifecycle transitions and safe recovery | Product, Architecture, Operations |
+| Agent execution | Implement/version contracts and verify durable orchestration, dependency scheduling, approval rechecks and recovery | Architecture, Backend/Runtime, Security |
+| Initial provider and runtime | Decide initial matrix, access model, region, quotas, costs and exclusions under approved configurable-support principle | Architecture, Operations, Security, Product |
+| Delivery scope | Verify scoped repository/sandbox permissions, target-bound approval and customer-controlled production release | Product, Delivery, QA, Security |
 | Data and UI impact | Logical data gaps, proposed UI changes and constraints reviewed after scope decisions | Architecture, Database, UX/Frontend |
 | Governance | Identity/role matrix, approval policy, audit retention and named signatories | Security, Product, Operations |
 
-All reviewer roles are suggested. No owner, date or implementation status is inferred. This is a historical review snapshot; Q-03 has since been approved as documented above. Q-04 and Q-07 through Q-15 retain their unresolved details/statuses as recorded in the current register. Q-01/Q-05 cover narrow greenfield facts and do not approve future contracts.
+All reviewer roles are suggested. No named owner or review date is inferred. The owner-approved outcomes dated 2026-12-21 are recorded in the current register. Remaining Step 5 blockers are Q-07 lifecycle scope, Q-09 workflow authoring format, Q-11 protected-action details, Q-13 initial support matrix, Q-14 measurable operational targets and Q-15 named reviewers/sign-off; ARCH-07 model strategy and ARCH-09 data-integrity scope also remain open where required by Step 5 dependencies. Revisit each only when the stated owner decision or evidence prerequisite is available. Do not reopen the decisions already approved without new owner direction or contrary evidence.
 
 ## 10. Validation and stop point
 
-The five requested areas have an existing proposal, gap, recommended decision, database and UI impacts, security implications, acceptance criteria and approval needs. Contradictions and scope differences are recorded in §8.
+The five requested areas and linked Step 5 architecture topics have documented proposals, owner-approved decisions where available, impacts, safeguards and remaining blockers. The separate Step 5 decision proposal referenced in earlier reports was not present in this repository’s `outputs/` directory during this review. The authoritative decision register and architecture records above provide the current decision evidence.
 
-This is a document review only. No runtime tests, SQL execution, schema changes or cloud verification were performed. Only this review-closure document was created. Existing documents, application code and dependencies were left unchanged. Awaiting review.
+This update is documentation-only. No runtime tests, SQL execution, schema changes or cloud verification were performed. No application code, database schema, migration or infrastructure was changed. Step 5 remains Pending Verification; the owner-approved decisions do not demonstrate runtime acceptance or complete the linked open decisions.

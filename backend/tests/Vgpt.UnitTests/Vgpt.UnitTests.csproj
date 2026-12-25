@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\Vgpt.Domain\Vgpt.Domain.csproj" />
     <ProjectReference Include="..\..\src\Vgpt.Application\Vgpt.Application.csproj" />
     <ProjectReference Include="..\..\src\Vgpt.Infrastructure\Vgpt.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Vgpt.Api\Vgpt.Api.csproj" />
   </ItemGroup>
 
 </Project>

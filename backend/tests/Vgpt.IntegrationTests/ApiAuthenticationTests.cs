@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
+using System.Net.Http.Json;
 using System.Collections.Concurrent;
 using Vgpt.Api;
 using Vgpt.Application;
@@ -28,11 +29,70 @@ public sealed class ApiAuthenticationTests : IClassFixture<ApiFactory>
     [InlineData("/api/auth/me")]
     [InlineData("/api/tenants")]
     [InlineData("/api/projects")]
+    [InlineData("/api/roles")]
+    [InlineData("/api/access/me")]
+    [InlineData("/api/permission-definitions")]
+    [InlineData("/api/rbac/grants?scopeType=platform")]
+    [InlineData("/api/tenants/00000000-0000-0000-0000-000000000001/members")]
+    [InlineData("/api/tenants/00000000-0000-0000-0000-000000000001/projects/00000000-0000-0000-0000-000000000002/members")]
     public async Task Protected_endpoints_reject_missing_tokens(string path)
     {
         using var response=await _client.GetAsync(path);
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized,response.StatusCode);
         Assert.Contains(_factory.Services.GetRequiredService<RecordingAuditWriter>().Events,x=>x.Action=="authorization.denied"&&x.Outcome=="unauthenticated");
+    }
+
+    [Theory]
+    [InlineData("/bff/api/roles")]
+    [InlineData("/bff/api/access/me")]
+    [InlineData("/bff/api/permission-definitions")]
+    [InlineData("/bff/api/rbac/grants?scopeType=platform")]
+    [InlineData("/bff/api/tenants/00000000-0000-0000-0000-000000000001/members")]
+    [InlineData("/bff/api/tenants/00000000-0000-0000-0000-000000000001/projects/00000000-0000-0000-0000-000000000002/members")]
+    public async Task Role_and_access_BFF_endpoints_reject_missing_browser_sessions(string path)
+    {
+        using var response = await _client.GetAsync(path);
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/api/rbac/permission-grants")]
+    [InlineData("/api/rbac/permission-grants/00000000-0000-0000-0000-000000000001/revoke")]
+    [InlineData("/api/rbac/permission-grants/revoke-at-scope")]
+    [InlineData("/api/rbac/role-assignments")]
+    [InlineData("/api/rbac/role-assignments/revoke")]
+    public async Task Role_management_commands_reject_missing_bearer_tokens(string path)
+    {
+        using var response = await _client.PostAsJsonAsync(path, new
+        {
+            roleId = "10000000-0000-0000-0000-000000000004",
+            targetUserId = "00000000-0000-0000-0000-000000000002",
+            permissionKey = "project.metadata.read",
+            definitionVersion = 1,
+            effect = "allow",
+            scope = new { type = "project", tenantId = "00000000-0000-0000-0000-000000000003", projectId = "00000000-0000-0000-0000-000000000004" },
+        });
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/bff/api/rbac/permission-grants")]
+    [InlineData("/bff/api/rbac/permission-grants/00000000-0000-0000-0000-000000000001/revoke")]
+    [InlineData("/bff/api/rbac/permission-grants/revoke-at-scope")]
+    [InlineData("/bff/api/rbac/role-assignments")]
+    [InlineData("/bff/api/rbac/role-assignments/revoke")]
+    public async Task Role_management_BFF_commands_reject_missing_browser_sessions(string path)
+    {
+        using var response = await _client.PostAsJsonAsync(path, new
+        {
+            roleId = "10000000-0000-0000-0000-000000000004",
+            targetUserId = "00000000-0000-0000-0000-000000000002",
+            permissionKey = "project.metadata.read",
+            definitionVersion = 1,
+            effect = "allow",
+            scope = new { type = "project", tenantId = "00000000-0000-0000-0000-000000000003", projectId = "00000000-0000-0000-0000-000000000004" },
+        });
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]
@@ -100,11 +160,13 @@ public sealed class ProductionExternalIdApiFactory : WebApplicationFactory<Progr
 
 public sealed class ApiFactory : WebApplicationFactory<Program>
 {
-    public ApiFactory() => Environment.SetEnvironmentVariable("Authentication__DevelopmentTestMode","true");
-
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Authentication:DevelopmentTestMode"] = "true",
+        }));
         builder.ConfigureTestServices(services=>{
             services.RemoveAll<IAuditWriter>();
             services.AddSingleton<RecordingAuditWriter>();
@@ -113,11 +175,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         });
     }
 
-    protected override void Dispose(bool disposing)
-    {
-        if(disposing) Environment.SetEnvironmentVariable("Authentication__DevelopmentTestMode",null);
-        base.Dispose(disposing);
-    }
 }
 
 public sealed class RecordingAuditWriter : IAuditWriter
