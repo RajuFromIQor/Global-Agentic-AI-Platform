@@ -6,6 +6,11 @@ type AuthState = { status: "loading" } | { status: "anonymous"; error?: string }
 interface AuthContextValue { state: AuthState; login: (username: string, password: string) => Promise<void>; logout: () => Promise<void>; refresh: () => Promise<void>; }
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+export async function completeDevelopmentLogout(logoutRequest: () => Promise<void>, markAnonymous: () => void): Promise<void> {
+  await logoutRequest();
+  markAnonymous();
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading" });
   const refresh = useCallback(async () => {
@@ -29,7 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await logoutExternalId();
       return;
     }
-    try { await logoutLocal(); } finally { setState({ status: "anonymous" }); }
+    await completeDevelopmentLogout(logoutLocal, () => setState({ status: "anonymous" }));
   }, []);
   const value = useMemo(() => ({ state, login, logout, refresh }), [state, login, logout, refresh]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

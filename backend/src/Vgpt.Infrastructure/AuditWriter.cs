@@ -37,6 +37,11 @@ public static class AuditPayloadSanitizer
                 "category" => value == "authentication_authorization",
                 "source" => value == "api",
                 "reasonCode" => System.Text.RegularExpressions.Regex.IsMatch(value, "^http_[1-5][0-9]{2}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant),
+                "resultCode" => System.Text.RegularExpressions.Regex.IsMatch(value, "^[a-z0-9_]{1,64}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant),
+                "scopeType" => value is "platform" or "tenant" or "project" or "resource",
+                "effect" => value is "allow" or "deny",
+                "permissionKey" => System.Text.RegularExpressions.Regex.IsMatch(value, "^[a-z][a-z0-9_.-]{1,127}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant),
+                "tenantId" or "projectId" or "roleId" or "targetUserId" => Guid.TryParseExact(value, "D", out _),
                 _ => false
             };
             if (allowed) payload[key] = value;

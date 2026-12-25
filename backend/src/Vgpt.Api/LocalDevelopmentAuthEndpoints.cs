@@ -29,6 +29,7 @@ public static class LocalDevelopmentAuthEndpoints
         app.MapPost("/bff/auth/local-register", async (DevelopmentRegistrationRequest? request, HttpContext context, IConfiguration configuration, IAntiforgery antiforgery, VgptDbContext db, IPasswordHasher<User> hasher, ILoggerFactory loggerFactory, IWebHostEnvironment environment, CancellationToken ct) =>
         {
             SetNoStore(context);
+            if (configuration.GetValue<bool>("Authentication:IsolatedFixtureMode")) return Results.NotFound();
             try { await antiforgery.ValidateRequestAsync(context); }
             catch (AntiforgeryValidationException exception)
             {
@@ -87,6 +88,7 @@ public static class LocalDevelopmentAuthEndpoints
             CancellationToken cancellationToken) =>
         {
             SetNoStore(context);
+            if (configuration.GetValue<bool>("Authentication:IsolatedFixtureMode")) return Results.NotFound();
             if (!context.Request.IsHttps && !IsLoopbackHost(context.Request.Host.Host))
                 return Results.BadRequest(new { error = "Local development sign-in requires a secure or loopback connection." });
 
@@ -217,8 +219,50 @@ public static class LocalDevelopmentAuthEndpoints
             ForwardGetAsync(context, sessions, clients, "/api/tenants", cancellationToken))
             .RequireAuthorization("BrowserSession");
 
+        app.MapGet("/bff/api/tenants/{tenantId:guid}/members", (Guid tenantId, HttpContext context, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardGetAsync(context, sessions, clients, $"/api/tenants/{tenantId:D}/members{context.Request.QueryString}", cancellationToken))
+            .RequireAuthorization("BrowserSession");
+
         app.MapGet("/bff/api/projects", (HttpContext context, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
             ForwardGetAsync(context, sessions, clients, "/api/projects", cancellationToken))
+            .RequireAuthorization("BrowserSession");
+
+        app.MapGet("/bff/api/tenants/{tenantId:guid}/projects/{projectId:guid}/members", (Guid tenantId, Guid projectId, HttpContext context, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardGetAsync(context, sessions, clients, $"/api/tenants/{tenantId:D}/projects/{projectId:D}/members{context.Request.QueryString}", cancellationToken))
+            .RequireAuthorization("BrowserSession");
+
+        app.MapGet("/bff/api/roles", (HttpContext context, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardGetAsync(context, sessions, clients, "/api/roles", cancellationToken))
+            .RequireAuthorization("BrowserSession");
+
+        app.MapGet("/bff/api/permission-definitions", (HttpContext context, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardGetAsync(context, sessions, clients, "/api/permission-definitions", cancellationToken))
+            .RequireAuthorization("BrowserSession");
+
+        app.MapGet("/bff/api/access/me", (HttpContext context, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardGetAsync(context, sessions, clients, "/api/access/me", cancellationToken))
+            .RequireAuthorization("BrowserSession");
+
+        app.MapGet("/bff/api/rbac/grants", (HttpContext context, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardGetAsync(context, sessions, clients, $"/api/rbac/grants{context.Request.QueryString}", cancellationToken))
+            .RequireAuthorization("BrowserSession");
+        app.MapGet("/bff/api/rbac/audit", (HttpContext context, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardGetAsync(context, sessions, clients, $"/api/rbac/audit{context.Request.QueryString}", cancellationToken))
+            .RequireAuthorization("BrowserSession");
+        app.MapPost("/bff/api/rbac/permission-grants", (RolePermissionGrantCommand command, HttpContext context, IAntiforgery antiforgery, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardPostAsync(context, antiforgery, sessions, clients, "/api/rbac/permission-grants", command, cancellationToken))
+            .RequireAuthorization("BrowserSession");
+        app.MapPost("/bff/api/rbac/permission-grants/{grantId:guid}/revoke", (Guid grantId, HttpContext context, IAntiforgery antiforgery, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardPostAsync(context, antiforgery, sessions, clients, $"/api/rbac/permission-grants/{grantId:D}/revoke", new { }, cancellationToken))
+            .RequireAuthorization("BrowserSession");
+        app.MapPost("/bff/api/rbac/permission-grants/revoke-at-scope", (RolePermissionGrantCommand command, HttpContext context, IAntiforgery antiforgery, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardPostAsync(context, antiforgery, sessions, clients, "/api/rbac/permission-grants/revoke-at-scope", command, cancellationToken))
+            .RequireAuthorization("BrowserSession");
+        app.MapPost("/bff/api/rbac/role-assignments", (RoleAssignmentCommand command, HttpContext context, IAntiforgery antiforgery, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardPostAsync(context, antiforgery, sessions, clients, "/api/rbac/role-assignments", command, cancellationToken))
+            .RequireAuthorization("BrowserSession");
+        app.MapPost("/bff/api/rbac/role-assignments/revoke", (RoleAssignmentCommand command, HttpContext context, IAntiforgery antiforgery, LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, CancellationToken cancellationToken) =>
+            ForwardPostAsync(context, antiforgery, sessions, clients, "/api/rbac/role-assignments/revoke", command, cancellationToken))
             .RequireAuthorization("BrowserSession");
     }
 
@@ -241,6 +285,9 @@ public static class LocalDevelopmentAuthEndpoints
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, path);
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", session.AccessToken);
+            var configuration = context.RequestServices.GetRequiredService<IConfiguration>();
+            if (configuration.GetValue<bool>("Authentication:IsolatedFixtureMode"))
+                request.Headers.TryAddWithoutValidation(IsolatedFixtureMode.HeaderName, configuration["VGPT_ISOLATED_FIXTURE_KEY"]);
             using var response = await clients.CreateClient("vgpt-resource-api").SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
@@ -252,6 +299,49 @@ public static class LocalDevelopmentAuthEndpoints
 
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
             return Results.Content(body, response.Content.Headers.ContentType?.ToString() ?? "application/json", statusCode: (int)response.StatusCode);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Json(new { error = "request_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Results.Json(new { error = "request_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static async Task<IResult> ForwardPostAsync(HttpContext context, IAntiforgery antiforgery,
+        LocalDevelopmentSessionStore sessions, IHttpClientFactory clients, string path, object requestBody,
+        CancellationToken cancellationToken)
+    {
+        SetNoStore(context);
+        try { await antiforgery.ValidateRequestAsync(context); }
+        catch (AntiforgeryValidationException)
+        {
+            return Results.BadRequest(new { error = "The role-management request could not be validated." });
+        }
+
+        var sessionId = context.User.FindFirstValue("vgpt_local_session");
+        if (!sessions.TryGet(sessionId, out var session))
+        {
+            await context.SignOutAsync(VgptAuthenticationSchemes.Cookies);
+            return Results.Unauthorized();
+        }
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = System.Net.Http.Json.JsonContent.Create(requestBody) };
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", session.AccessToken);
+            var configuration = context.RequestServices.GetRequiredService<IConfiguration>();
+            if (configuration.GetValue<bool>("Authentication:IsolatedFixtureMode"))
+                request.Headers.TryAddWithoutValidation(IsolatedFixtureMode.HeaderName, configuration["VGPT_ISOLATED_FIXTURE_KEY"]);
+            using var response = await clients.CreateClient("vgpt-resource-api").SendAsync(request, cancellationToken);
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                return Results.Json(new { error = response.StatusCode == HttpStatusCode.Unauthorized ? "unauthenticated" : "request_denied" }, statusCode: (int)response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            return response.StatusCode == HttpStatusCode.NoContent
+                ? Results.NoContent()
+                : Results.Content(body, response.Content.Headers.ContentType?.ToString() ?? "application/json", statusCode: (int)response.StatusCode);
         }
         catch (HttpRequestException)
         {

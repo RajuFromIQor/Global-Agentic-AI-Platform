@@ -61,6 +61,60 @@ public sealed class LocalDevelopmentAuthenticationTests
         Assert.Contains("path=/", cookie, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task Registration_accepts_a_matching_antiforgery_cookie_and_header_before_payload_validation()
+    {
+        using var factory = new LocalAuthApiFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        var csrf = await GetCsrfAsync(client);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/bff/auth/local-register")
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new { fullName = "", email = "", username = "", password = "", confirmPassword = "" }),
+        };
+        request.Headers.Add("X-VGPT-CSRF", csrf);
+
+        using var response = await client.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Check the registration details", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not be validated", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Registration_rejects_a_missing_antiforgery_request_token()
+    {
+        using var factory = new LocalAuthApiFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        _ = await GetCsrfAsync(client);
+
+        using var response = await client.PostAsJsonAsync("/bff/auth/local-register", new { fullName = "", email = "", username = "", password = "", confirmPassword = "" });
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("The registration request could not be validated.", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Registration_rejects_a_mismatched_antiforgery_request_token()
+    {
+        using var factory = new LocalAuthApiFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        _ = await GetCsrfAsync(client);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/bff/auth/local-register")
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new { fullName = "", email = "", username = "", password = "", confirmPassword = "" }),
+        };
+        request.Headers.Add("X-VGPT-CSRF", "invalid-request-token");
+
+        using var response = await client.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("The registration request could not be validated.", body, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("wrong-user", "wrong-password")]
     [InlineData("", "")]
@@ -94,15 +148,79 @@ public sealed class LocalDevelopmentAuthenticationTests
         using var beforeLogout = await client.GetAsync("/bff/api/tenants");
         Assert.Equal(System.Net.HttpStatusCode.OK, beforeLogout.StatusCode);
         Assert.Equal("[]", await beforeLogout.Content.ReadAsStringAsync());
+        using var projects = await client.GetAsync("/bff/api/projects");
+        Assert.Equal(System.Net.HttpStatusCode.OK, projects.StatusCode);
+        Assert.Equal("[]", await projects.Content.ReadAsStringAsync());
+        Assert.Equal(2, factory.ResourceApiBearerRequestCount);
         Assert.True(factory.ResourceApiHadBearer);
 
         using var logoutRequest = new HttpRequestMessage(HttpMethod.Post, "/bff/auth/logout");
-        logoutRequest.Headers.Add("X-VGPT-CSRF", csrf);
+        var logoutCsrf = await GetCsrfAsync(client);
+        logoutRequest.Headers.Add("X-VGPT-CSRF", logoutCsrf);
         using var logout = await client.SendAsync(logoutRequest);
         Assert.Equal(System.Net.HttpStatusCode.NoContent, logout.StatusCode);
 
         using var afterLogout = await client.GetAsync("/bff/api/tenants");
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, afterLogout.StatusCode);
+        using var projectsAfterLogout = await client.GetAsync("/bff/api/projects");
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, projectsAfterLogout.StatusCode);
+    }
+
+    [Fact]
+    public async Task Tampered_session_cookie_is_rejected()
+    {
+        using var factory = new LocalAuthApiFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        var csrf = await GetCsrfAsync(client);
+        using var login = await PostLoginAsync(client, factory.Username, factory.Password, csrf);
+        Assert.Equal(System.Net.HttpStatusCode.OK, login.StatusCode);
+
+        var sessionCookie = Assert.Single(login.Headers.GetValues("Set-Cookie"), value => value.StartsWith("__Host-vgpt.session=", StringComparison.Ordinal));
+        var cookiePair = sessionCookie.Split(';', 2)[0];
+        var equalsIndex = cookiePair.IndexOf('=');
+        var protectedValue = cookiePair[(equalsIndex + 1)..];
+        Assert.True(protectedValue.Length > 1);
+        var replacement = protectedValue[^1] == 'A' ? 'B' : 'A';
+        var tamperedValue = protectedValue[..^1] + replacement;
+        using var isolatedClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost"), HandleCookies = false });
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/bff/auth/me");
+        request.Headers.Add("Cookie", $"__Host-vgpt.session={tamperedValue}");
+        using var response = await isolatedClient.SendAsync(request);
+
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.DoesNotContain(factory.Username, await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Development_resource_api_client_uses_https_without_an_auth_stripping_redirect()
+    {
+        using var factory = new LocalAuthApiFactory();
+        var resourceClient = factory.Services.GetRequiredService<IHttpClientFactory>().CreateClient("vgpt-resource-api");
+
+        Assert.Equal(Uri.UriSchemeHttps, resourceClient.BaseAddress?.Scheme);
+        Assert.Equal(7005, resourceClient.BaseAddress?.Port);
+    }
+
+    [Fact]
+    public async Task BFF_member_directory_routes_forward_only_the_requested_scope_and_query()
+    {
+        using var factory = new LocalAuthApiFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        var csrf = await GetCsrfAsync(client);
+        using var login = await PostLoginAsync(client, factory.Username, factory.Password, csrf);
+        Assert.Equal(System.Net.HttpStatusCode.OK, login.StatusCode);
+
+        using var company = await client.GetAsync("/bff/api/tenants/00000000-0000-0000-0000-000000000001/members?page=2&pageSize=25");
+        using var project = await client.GetAsync("/bff/api/tenants/00000000-0000-0000-0000-000000000001/projects/00000000-0000-0000-0000-000000000002/members?page=3&pageSize=10");
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, company.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.OK, project.StatusCode);
+        Assert.Equal(new[]
+        {
+            "/api/tenants/00000000-0000-0000-0000-000000000001/members?page=2&pageSize=25",
+            "/api/tenants/00000000-0000-0000-0000-000000000001/projects/00000000-0000-0000-0000-000000000002/members?page=3&pageSize=10",
+        }, factory.ResourceApiPaths);
     }
 
     [Fact]
@@ -112,11 +230,18 @@ public sealed class LocalDevelopmentAuthenticationTests
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var missing = await client.GetAsync("/api/tenants");
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, missing.StatusCode);
+        using var missingProjects = await client.GetAsync("/api/projects");
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, missingProjects.StatusCode);
 
         using var invalid = new HttpRequestMessage(HttpMethod.Get, "/api/tenants");
         invalid.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "not-a-valid-token");
         using var invalidResponse = await client.SendAsync(invalid);
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, invalidResponse.StatusCode);
+
+        using var invalidProjects = new HttpRequestMessage(HttpMethod.Get, "/api/projects");
+        invalidProjects.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "not-a-valid-token");
+        using var invalidProjectsResponse = await client.SendAsync(invalidProjects);
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, invalidProjectsResponse.StatusCode);
 
         using var expired = new HttpRequestMessage(HttpMethod.Get, "/api/tenants");
         expired.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", factory.CreateExpiredToken());
@@ -127,13 +252,18 @@ public sealed class LocalDevelopmentAuthenticationTests
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, noSession.StatusCode);
     }
 
-    [Fact]
-    public async Task Local_authentication_route_is_not_available_outside_development()
+    [Theory]
+    [InlineData("/bff/auth/local-login")]
+    [InlineData("/bff/auth/local-register")]
+    public async Task Local_authentication_routes_are_not_available_outside_development(string path)
     {
         using var factory = new ProductionAuthApiFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        using var response = await client.PostAsJsonAsync("/bff/auth/local-login", new { username = "test", password = "test" });
-        Assert.False(response.IsSuccessStatusCode);
+        using var response = await client.PostAsJsonAsync(path, new { username = "test", password = "test", fullName = "Test", email = "test@example.test", confirmPassword = "test" });
+        // The production host's authenticated fallback policy rejects the request before
+        // routing can return a 404. Both responses confirm the Development-only route is
+        // unavailable; 401 is the expected fail-closed result for an anonymous request.
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]
@@ -177,6 +307,8 @@ public sealed class LocalDevelopmentAuthenticationTests
         private string SigningKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
         private FixedResourceApiHandler? _resourceHandler;
         public bool ResourceApiHadBearer => _resourceHandler?.HadBearer ?? false;
+        public int ResourceApiBearerRequestCount => _resourceHandler?.BearerRequestCount ?? 0;
+        public IReadOnlyList<string> ResourceApiPaths => _resourceHandler?.Paths ?? [];
 
         public string CreateExpiredToken()
         {
@@ -207,7 +339,7 @@ public sealed class LocalDevelopmentAuthenticationTests
                 services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 services.AddHttpClient("vgpt-resource-api").ConfigurePrimaryHttpMessageHandler(_ =>
                 {
-                    _resourceHandler = new FixedResourceApiHandler();
+                    _resourceHandler = new FixedResourceApiHandler(SigningKey);
                     return _resourceHandler;
                 });
             });
@@ -245,13 +377,48 @@ public sealed class LocalDevelopmentAuthenticationTests
 
     private sealed class FixedResourceApiHandler : HttpMessageHandler
     {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _paths = new();
+        private readonly System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler _tokenHandler = new();
+        private readonly Microsoft.IdentityModel.Tokens.TokenValidationParameters _tokenValidationParameters;
+
+        public FixedResourceApiHandler(string signingKey)
+        {
+            _tokenValidationParameters = new Microsoft.IdentityModel.Tokens.TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidIssuer = LocalDevelopmentAuthOptions.Issuer,
+                ValidateAudience = true,
+                ValidAudience = LocalDevelopmentAuthOptions.Audience,
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(System.Text.Encoding.UTF8.GetBytes(signingKey)),
+                ValidateLifetime = true,
+                ClockSkew = TimeSpan.Zero,
+            };
+        }
+
         public bool HadBearer { get; private set; }
+        public int BearerRequestCount { get; private set; }
+        public IReadOnlyList<string> Paths => _paths.ToArray();
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            HadBearer = request.Headers.Authorization?.Scheme == "Bearer" && !string.IsNullOrWhiteSpace(request.Headers.Authorization.Parameter);
+            if (request.RequestUri is not null) _paths.Enqueue(request.RequestUri.PathAndQuery);
+            var hasBearer = request.Headers.Authorization?.Scheme == "Bearer" && !string.IsNullOrWhiteSpace(request.Headers.Authorization.Parameter);
+            var validBearer = false;
+            if (hasBearer)
+            {
+                try
+                {
+                    _tokenHandler.ValidateToken(request.Headers.Authorization!.Parameter, _tokenValidationParameters, out _);
+                    validBearer = true;
+                }
+                catch (Microsoft.IdentityModel.Tokens.SecurityTokenException) { }
+            }
+            HadBearer |= validBearer;
+            if (validBearer) BearerRequestCount++;
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
-                Content = new StringContent("[]", System.Text.Encoding.UTF8, "application/json"),
+                StatusCode = validBearer ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.Unauthorized,
+                Content = new StringContent(validBearer ? "[]" : "{\"error\":\"unauthenticated\"}", System.Text.Encoding.UTF8, "application/json"),
             });
         }
     }
